@@ -1,14 +1,21 @@
 {
   "expo": {
-    "name": "Сократовский тутор",
+    "name": "Socratik",
     "slug": "physics-tutor",
-    "platforms": ["ios", "android"],
-    "userInterfaceStyle": "light",
-    "ios": {"bundleIdentifier": "org.physics.tutor"},
+    "scheme": "socratik",
+    "platforms": ["ios", "android", "web"],
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#131314",
+    "ios": {
+      "bundleIdentifier": "org.physics.tutor"
+    },
     "android": {
       "package": "org.physics.tutor",
       "softwareKeyboardLayoutMode": "resize"
     },
-    "plugins": ["expo-secure-store"]
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": ["expo-router", "expo-secure-store"]
   }
 }
