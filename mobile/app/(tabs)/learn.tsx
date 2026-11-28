@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StepProgressBar } from '../../src/components/StepProgressBar';
 import { useChats } from '../../src/context/ChatsContext';
+import { getErrorMessage } from '../../src/services/api';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
 import type { ChatSession } from '../../src/types/chat';
 
@@ -51,6 +52,11 @@ export default function LearnTabScreen() {
     try {
       const session = await createChat({ subject: 'physics' });
       router.push(`/chat/${session.id}`);
+    } catch (error) {
+      const message = getErrorMessage(error);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Ошибка подключения', message);
+      }
     } finally {
       setIsCreating(false);
     }

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -23,6 +23,15 @@ interface ChatInputBarProps {
   disabled?: boolean;
   isSending?: boolean;
   hasTaskCondition: boolean;
+  restoredDraft?: {
+    id: string;
+    text: string;
+    attachment?: MessageAttachment;
+  } | null;
+  clearDraftOnSuccess?: {
+    id: string;
+    text: string;
+  } | null;
   onSend: (text: string, attachment?: MessageAttachment) => void;
   onStuck: () => void;
 }
@@ -38,6 +47,8 @@ export function ChatInputBar({
   disabled = false,
   isSending = false,
   hasTaskCondition,
+  restoredDraft,
+  clearDraftOnSuccess,
   onSend,
   onStuck,
 }: ChatInputBarProps) {
@@ -46,6 +57,33 @@ export function ChatInputBar({
     undefined,
   );
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const lastRestoredIdRef = useRef<string | null>(null);
+  const lastClearedIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!restoredDraft || restoredDraft.id === lastRestoredIdRef.current) {
+      return;
+    }
+    lastRestoredIdRef.current = restoredDraft.id;
+    setText(prev => (prev.trim().length === 0 ? restoredDraft.text : prev));
+    if (restoredDraft.attachment) {
+      setAttachment(prev => prev ?? restoredDraft.attachment);
+    }
+  }, [restoredDraft]);
+
+  useEffect(() => {
+    if (
+      !clearDraftOnSuccess ||
+      clearDraftOnSuccess.id === lastClearedIdRef.current
+    ) {
+      return;
+    }
+    lastClearedIdRef.current = clearDraftOnSuccess.id;
+    setText(prev =>
+      prev.trim() === clearDraftOnSuccess.text.trim() ? '' : prev,
+    );
+    setAttachment(undefined);
+  }, [clearDraftOnSuccess]);
 
   const symbols = SYMBOLS_BY_SUBJECT[subject];
   const canSend =

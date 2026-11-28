@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -28,14 +29,37 @@ function formatSessionTimer(totalSeconds: number): string {
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { getChat, sendMessage, sendingSessionIds } = useChats();
+  const {
+    getChat,
+    sendMessage,
+    retryLastMessage,
+    clearSessionError,
+    sendingSessionIds,
+    sessionErrors,
+  } = useChats();
 
   const session = id ? getChat(id) : undefined;
   const isSending = id ? Boolean(sendingSessionIds[id]) : false;
+  const sessionError = id ? sessionErrors[id] : undefined;
 
   const [conditionModalOpen, setConditionModalOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [clearDraftOnSuccess, setClearDraftOnSuccess] = useState<{
+    id: string;
+    text: string;
+  } | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  const restoredDraft = useMemo(() => {
+    if (!sessionError || sessionError.failedInput.isStuck) return null;
+    const draftId =
+      sessionError.failedInput.requestId ?? sessionError.message;
+    return {
+      id: draftId,
+      text: sessionError.failedInput.text,
+      attachment: sessionError.failedInput.attachment,
+    };
+  }, [sessionError]);
 
   useEffect(() => {
     setElapsedSeconds(0);
@@ -50,12 +74,12 @@ export default function ChatScreen() {
   }, [session?.id, session?.isCompleted]);
 
   useEffect(() => {
-    if (!session?.messages.length) return;
+    if (!session?.messages.length && !isSending) return;
     const timer = setTimeout(() => {
       listRef.current?.scrollToEnd({ animated: true });
     }, 80);
     return () => clearTimeout(timer);
-  }, [session?.messages.length]);
+  }, [session?.messages.length, isSending]);
 
   if (!session) {
     return (
@@ -90,6 +114,25 @@ export default function ChatScreen() {
       text: '',
       isStuck: true,
     });
+  };
+
+  const handleRetry = async () => {
+    if (!sessionError || isSending) return;
+    const failed = sessionError.failedInput;
+    const res = await retryLastMessage(session.id);
+    if (res) {
+      if (!failed.isStuck && failed.text) {
+        setClearDraftOnSuccess({
+          id: `${failed.requestId ?? Date.now()}_ok`,
+          text: failed.text,
+        });
+      }
+      if (res.isCompleted) {
+        setTimeout(() => {
+          router.push(`/summary/${session.id}`);
+        }, 350);
+      }
+    }
   };
 
   return (
@@ -159,10 +202,55 @@ export default function ChatScreen() {
           renderItem={({ item }) => (
             <ChatBubble message={item} accentColor={subjectMeta.accent} />
           )}
+          ListFooterComponent={
+            isSending ? (
+              <View style={styles.thinkingRow}>
+                <View style={styles.thinkingBubble}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={styles.thinkingText}>Репетитор думает...</Text>
+                </View>
+              </View>
+            ) : null
+          }
           contentContainerStyle={styles.messagesContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         />
+
+        {sessionError && !session.isCompleted ? (
+          <View style={styles.errorBanner}>
+            <View style={styles.errorTopRow}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={18}
+                color={colors.danger}
+                style={styles.errorIcon}
+              />
+              <Text style={styles.errorText}>{sessionError.message}</Text>
+              <Pressable
+                onPress={() => clearSessionError(session.id)}
+                hitSlop={8}
+                accessibilityLabel="Скрыть ошибку"
+              >
+                <Ionicons name="close" size={18} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+            <View style={styles.errorActions}>
+              <Pressable
+                onPress={handleRetry}
+                disabled={isSending}
+                style={({ pressed }) => [
+                  styles.retryBtn,
+                  isSending && styles.retryBtnDisabled,
+                  pressed && !isSending && styles.pressed,
+                ]}
+              >
+                <Ionicons name="refresh" size={14} color={colors.onPrimary} />
+                <Text style={styles.retryBtnText}>Повторить</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {session.isCompleted ? (
           <View style={styles.completedBar}>
@@ -188,6 +276,8 @@ export default function ChatScreen() {
             subject={session.subject}
             isSending={isSending}
             hasTaskCondition={Boolean(session.taskCondition)}
+            restoredDraft={restoredDraft}
+            clearDraftOnSuccess={clearDraftOnSuccess}
             onSend={handleSend}
             onStuck={handleStuck}
           />
@@ -293,6 +383,74 @@ const styles = StyleSheet.create({
   messagesContent: {
     paddingTop: spacing.lg,
     paddingBottom: spacing.lg,
+  },
+  thinkingRow: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    alignItems: 'flex-start',
+  },
+  thinkingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.card,
+    borderBottomLeftRadius: 6,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  thinkingText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  errorBanner: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    backgroundColor: colors.sandBg,
+    borderWidth: 1,
+    borderColor: '#E5CE9E',
+    borderRadius: radii.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  errorTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  errorIcon: {
+    marginTop: 1,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.antiCheatText,
+    fontWeight: '600',
+  },
+  errorActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.primary,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  retryBtnDisabled: {
+    opacity: 0.55,
+  },
+  retryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.onPrimary,
   },
   completedBar: {
     backgroundColor: colors.surface,

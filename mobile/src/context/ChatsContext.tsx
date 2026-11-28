@@ -8,7 +8,13 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { createSessionApi, sendMessageApi } from '../services/api';
+import {
+  createSessionApi,
+  generateRequestId,
+  getErrorMessage,
+  sendMessageApi,
+} from '../services/api';
+import { loadApiConfig } from '../services/config';
 import type {
   ActivityByDate,
   AppStats,
@@ -145,6 +151,11 @@ function makeMistakeId(): string {
   return `err_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export interface SessionSendError {
+  message: string;
+  failedInput: SendMessageInput;
+}
+
 interface ChatsContextValue {
   sessions: ChatSession[];
   activityByDate: ActivityByDate;
@@ -152,9 +163,12 @@ interface ChatsContextValue {
   stats: AppStats;
   isLoaded: boolean;
   sendingSessionIds: Record<string, boolean>;
+  sessionErrors: Record<string, SessionSendError>;
   getChat: (id: string) => ChatSession | undefined;
   createChat: (input: CreateSessionInput) => Promise<ChatSession>;
   sendMessage: (input: SendMessageInput) => Promise<TutorTurnResponse | null>;
+  retryLastMessage: (sessionId: string) => Promise<TutorTurnResponse | null>;
+  clearSessionError: (sessionId: string) => void;
   deleteChat: (id: string) => void;
   toggleMistakeResolved: (id: string) => void;
 }
@@ -169,10 +183,15 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
   const [sendingSessionIds, setSendingSessionIds] = useState<
     Record<string, boolean>
   >({});
+  const [sessionErrors, setSessionErrors] = useState<
+    Record<string, SessionSendError>
+  >({});
 
   const sessionsRef = useRef<ChatSession[]>([]);
   const activityRef = useRef<ActivityByDate>({});
   const mistakesRef = useRef<MistakeLogEntry[]>([]);
+  const sendingRef = useRef<Record<string, boolean>>({});
+  const sessionErrorsRef = useRef<Record<string, SessionSendError>>({});
 
   useEffect(() => {
     sessionsRef.current = sessions;
@@ -187,13 +206,18 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
   }, [mistakeLog]);
 
   useEffect(() => {
+    sessionErrorsRef.current = sessionErrors;
+  }, [sessionErrors]);
+
+  useEffect(() => {
     let mounted = true;
     Promise.all([
+      loadApiConfig(),
       AsyncStorage.getItem(CHATS_STORAGE_KEY),
       AsyncStorage.getItem(ACTIVITY_STORAGE_KEY),
       AsyncStorage.getItem(MISTAKES_STORAGE_KEY),
     ])
-      .then(([chatsRaw, activityRaw, mistakesRaw]) => {
+      .then(([, chatsRaw, activityRaw, mistakesRaw]) => {
         if (!mounted) return;
 
         if (chatsRaw) {
@@ -330,9 +354,26 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
   const deleteChat = useCallback(
     (id: string) => {
       persistSessions(sessionsRef.current.filter(item => item.id !== id));
+      setSessionErrors(prev => {
+        if (!prev[id]) return prev;
+        const copy = { ...prev };
+        delete copy[id];
+        sessionErrorsRef.current = copy;
+        return copy;
+      });
     },
     [persistSessions],
   );
+
+  const clearSessionError = useCallback((sessionId: string) => {
+    setSessionErrors(prev => {
+      if (!prev[sessionId]) return prev;
+      const copy = { ...prev };
+      delete copy[sessionId];
+      sessionErrorsRef.current = copy;
+      return copy;
+    });
+  }, []);
 
   const sendMessage = useCallback(
     async (input: SendMessageInput): Promise<TutorTurnResponse | null> => {
@@ -340,7 +381,15 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         item => item.id === input.sessionId,
       );
       if (!current || current.isCompleted) return null;
-      if (sendingSessionIds[input.sessionId]) return null;
+      if (sendingRef.current[input.sessionId]) return null;
+
+      const requestId =
+        input.requestId && /^[A-Za-z0-9-]{16,64}$/.test(input.requestId)
+          ? input.requestId
+          : generateRequestId();
+      const inputWithId: SendMessageInput = { ...input, requestId };
+
+      clearSessionError(input.sessionId);
 
       const userText = input.isStuck
         ? 'Я в тупике, дай вопрос попроще'
@@ -366,9 +415,10 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
       );
       persistSessions(optimisticSessions);
 
+      sendingRef.current = { ...sendingRef.current, [input.sessionId]: true };
       setSendingSessionIds(prev => ({ ...prev, [input.sessionId]: true }));
       try {
-        const result = await sendMessageApi(current, input);
+        const result = await sendMessageApi(current, inputWithId);
         let updatedTitle = current.title;
 
         const updatedList = sessionsRef.current.map(item => {
@@ -462,7 +512,34 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
 
         appendMistakes(newMistakes);
         return result;
+      } catch (error) {
+        // Roll back the unconfirmed optimistic message so retries never duplicate bubbles
+        const rolledBack = sessionsRef.current.map(item =>
+          item.id === current.id
+            ? {
+                ...item,
+                messages: item.messages.filter(m => m.id !== userMessage.id),
+                updatedAt: current.updatedAt,
+              }
+            : item,
+        );
+        persistSessions(rolledBack);
+
+        const nextError: SessionSendError = {
+          message: getErrorMessage(error),
+          failedInput: inputWithId,
+        };
+        sessionErrorsRef.current = {
+          ...sessionErrorsRef.current,
+          [input.sessionId]: nextError,
+        };
+        setSessionErrors(prev => ({ ...prev, [input.sessionId]: nextError }));
+        return null;
       } finally {
+        const sendingCopy = { ...sendingRef.current };
+        delete sendingCopy[input.sessionId];
+        sendingRef.current = sendingCopy;
+
         setSendingSessionIds(prev => {
           const copy = { ...prev };
           delete copy[input.sessionId];
@@ -470,7 +547,16 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [appendMistakes, bumpTodayActivity, persistSessions, sendingSessionIds],
+    [appendMistakes, bumpTodayActivity, clearSessionError, persistSessions],
+  );
+
+  const retryLastMessage = useCallback(
+    async (sessionId: string): Promise<TutorTurnResponse | null> => {
+      const errEntry = sessionErrorsRef.current[sessionId];
+      if (!errEntry) return null;
+      return sendMessage(errEntry.failedInput);
+    },
+    [sendMessage],
   );
 
   const stats = useMemo(
@@ -487,9 +573,12 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         stats,
         isLoaded,
         sendingSessionIds,
+        sessionErrors,
         getChat,
         createChat,
         sendMessage,
+        retryLastMessage,
+        clearSessionError,
         deleteChat,
         toggleMistakeResolved,
       }}

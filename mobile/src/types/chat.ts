@@ -65,6 +65,7 @@ export interface SessionSummary {
 
 export interface ChatSession {
   id: string;
+  backendToken?: string;
   subject: SubjectId;
   title: string;
   taskCondition: string | null;
@@ -92,6 +93,7 @@ export interface SendMessageInput {
   text: string;
   attachment?: MessageAttachment;
   isStuck?: boolean;
+  requestId?: string;
 }
 
 export interface DetectedMistakeInfo {

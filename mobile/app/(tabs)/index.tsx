@@ -14,12 +14,14 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ApiSettingsModal } from '../../src/components/ApiSettingsModal';
 import { EurekaLogo } from '../../src/components/EurekaLogo';
 import {
   addDays,
   toLocalDateKey,
   useChats,
 } from '../../src/context/ChatsContext';
+import { getErrorMessage } from '../../src/services/api';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
 import type { MessageAttachment, SubjectId } from '../../src/types/chat';
 import {
@@ -89,6 +91,12 @@ export default function HomeTabScreen() {
     undefined,
   );
   const [isCreating, setIsCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [lastFailedAction, setLastFailedAction] = useState<{
+    mode: 'task' | 'empty';
+    origin: 'hero' | 'card';
+  } | null>(null);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
 
   const activeSubjectMeta = SUBJECT_META[subject];
   const hasDraftTask = taskText.trim().length > 0 || Boolean(attachment);
@@ -167,6 +175,8 @@ export default function HomeTabScreen() {
 
   const handleStartWithTask = async () => {
     if (!hasDraftTask || isCreating) return;
+    setCreateError(null);
+    setLastFailedAction(null);
     setIsCreating(true);
     try {
       const session = await createChat({
@@ -177,21 +187,79 @@ export default function HomeTabScreen() {
       setTaskText('');
       setAttachment(undefined);
       router.push(`/chat/${session.id}`);
+    } catch (error) {
+      setLastFailedAction({ mode: 'task', origin: 'card' });
+      setCreateError(getErrorMessage(error));
     } finally {
       setIsCreating(false);
     }
   };
 
-  const handleStartEmpty = async () => {
+  const handleStartEmpty = async (origin: 'hero' | 'card' = 'card') => {
     if (isCreating) return;
+    setCreateError(null);
+    setLastFailedAction(null);
     setIsCreating(true);
     try {
       const session = await createChat({ subject });
       router.push(`/chat/${session.id}`);
+    } catch (error) {
+      setLastFailedAction({ mode: 'empty', origin });
+      setCreateError(getErrorMessage(error));
     } finally {
       setIsCreating(false);
     }
   };
+
+  const handleRetryCreate = () => {
+    if (isCreating || !lastFailedAction) return;
+    if (lastFailedAction.mode === 'task') {
+      void handleStartWithTask();
+      return;
+    }
+    void handleStartEmpty(lastFailedAction.origin);
+  };
+
+  const renderCreateErrorBanner = () => (
+    <View style={styles.createErrorBanner}>
+      <View style={styles.createErrorHeader}>
+        <Ionicons
+          name="cloud-offline-outline"
+          size={16}
+          color={colors.danger}
+        />
+        <Text style={styles.createErrorText}>{createError}</Text>
+        <Pressable
+          onPress={() => {
+            setCreateError(null);
+            setLastFailedAction(null);
+          }}
+          hitSlop={8}
+          accessibilityLabel="Скрыть ошибку"
+        >
+          <Ionicons
+            name="close"
+            size={16}
+            color={colors.textSecondary}
+          />
+        </Pressable>
+      </View>
+      <View style={styles.createErrorActions}>
+        <Pressable
+          onPress={handleRetryCreate}
+          disabled={isCreating}
+          style={({ pressed }) => [
+            styles.retryBtn,
+            isCreating && styles.retryBtnDisabled,
+            pressed && !isCreating && styles.pressed,
+          ]}
+        >
+          <Ionicons name="refresh" size={14} color={colors.onPrimary} />
+          <Text style={styles.retryBtnText}>Повторить</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
 
   const activeMeta = activeSession ? SUBJECT_META[activeSession.subject] : null;
   const activeRatio = activeSession
@@ -207,10 +275,26 @@ export default function HomeTabScreen() {
       >
         {/* Top Brand Row */}
         <View style={styles.topBar}>
-          <EurekaLogo />
-          <View style={styles.topBadge}>
-            <Text style={styles.topBadgeText}>Сократовский метод</Text>
-          </View>
+          <Pressable
+            onLongPress={() => setApiSettingsOpen(true)}
+            delayLongPress={600}
+            hitSlop={8}
+            accessibilityLabel="эврика."
+            style={({ pressed }) => pressed && styles.pressed}
+          >
+            <EurekaLogo />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/(tabs)/progress')}
+            hitSlop={8}
+            accessibilityLabel="Профиль и прогресс"
+            style={({ pressed }) => [
+              styles.avatarBtn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Ionicons name="person-outline" size={18} color={colors.primary} />
+          </Pressable>
         </View>
 
         {/* Editorial Headline */}
@@ -286,7 +370,7 @@ export default function HomeTabScreen() {
                 вопросы, которые ведут к пониманию.
               </Text>
               <Pressable
-                onPress={handleStartEmpty}
+                onPress={() => handleStartEmpty('hero')}
                 disabled={isCreating}
                 style={({ pressed }) => [
                   styles.heroBtn,
@@ -300,6 +384,9 @@ export default function HomeTabScreen() {
                   color={colors.heroButtonText}
                 />
               </Pressable>
+              {createError && lastFailedAction?.origin === 'hero'
+                ? renderCreateErrorBanner()
+                : null}
             </>
           )}
         </View>
@@ -420,7 +507,7 @@ export default function HomeTabScreen() {
             </Pressable>
 
             <Pressable
-              onPress={handleStartEmpty}
+              onPress={() => handleStartEmpty('card')}
               disabled={isCreating}
               style={({ pressed }) => [
                 styles.softBtn,
@@ -430,6 +517,10 @@ export default function HomeTabScreen() {
               <Text style={styles.softBtnText}>Пустой чат</Text>
             </Pressable>
           </View>
+
+          {createError && lastFailedAction?.origin !== 'hero'
+            ? renderCreateErrorBanner()
+            : null}
         </View>
 
         {/* Today's Focus Section */}
@@ -507,6 +598,11 @@ export default function HomeTabScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <ApiSettingsModal
+        visible={apiSettingsOpen}
+        onClose={() => setApiSettingsOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -528,16 +624,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  topBadge: {
-    backgroundColor: colors.softButton,
+  avatarBtn: {
+    width: 36,
+    height: 36,
     borderRadius: radii.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  topBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.primary,
+    backgroundColor: colors.softButton,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   editorialHeader: {
     gap: spacing.xs,
@@ -778,6 +873,48 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: colors.primary,
+  },
+  createErrorBanner: {
+    backgroundColor: colors.sandBg,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: '#E5CE9E',
+    padding: spacing.md,
+    gap: spacing.xs,
+  },
+  createErrorHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+  },
+  createErrorText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: colors.antiCheatText,
+  },
+  createErrorActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingTop: 2,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.primary,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+  },
+  retryBtnDisabled: {
+    opacity: 0.55,
+  },
+  retryBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.onPrimary,
   },
   pressed: {
     opacity: 0.78,
