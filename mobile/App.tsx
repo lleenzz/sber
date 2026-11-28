@@ -7,6 +7,8 @@ import {
   ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { TutorModelPicker } from './src/components/TutorModelPicker';
+import type { TutorModel } from './src/types/chat';
 
 type Message = { role: 'student' | 'tutor'; text: string; request_id?: string };
 type Session = {
@@ -22,8 +24,8 @@ type Session = {
     practice_total: number;
   };
 };
-type Turn = { request_id: string; text: string; simpler: boolean };
-type LocalState = { draft: string; pending: Turn | null; session?: Session };
+type Turn = { request_id: string; text: string; simpler: boolean; model?: TutorModel };
+type LocalState = { draft: string; pending: Turn | null; session?: Session; model?: TutorModel | null };
 type ModuleId = 'physics' | 'binary-search' | 'linear-equations' | 'lecture' | 'custom';
 
 const sessionStorageApi = Platform.OS === 'web' ? {
@@ -53,7 +55,7 @@ class ApiError extends Error {
 
 async function request<T>(endpoint: string, path: string, token?: string, body?: Turn, inviteCode?: string): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 35000);
+  const timer = setTimeout(() => controller.abort(), 65000);
   try {
     const response = await fetch(endpoint + path, {
       method: body || path.startsWith('/sessions') ? 'POST' : 'GET',
@@ -110,6 +112,7 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
     const write = writes.current.then(() => AsyncStorage.setItem(key, JSON.stringify({
       draft: next.draft,
       pending: next.pending,
+      model: next.model,
     })));
     writes.current = write.catch(() => {});
     return write;
@@ -126,6 +129,7 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
     setOffline(false);
     try {
       await save({
+        ...current,
         session: updated,
         draft: confirmed && !pending.simpler ? '' : current.draft,
         pending: confirmed ? null : pending,
@@ -215,7 +219,9 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
     if (sending.current || !session || session.complete) return;
     const { draft, pending } = localRef.current;
     if (!pending && !simpler && !draft.trim()) return;
-    const turn = pending ?? { request_id: randomUUID(), text: simpler ? '' : draft, simpler };
+    const turn = pending ?? {
+      request_id: randomUUID(), text: simpler ? '' : draft, simpler, model: localRef.current.model ?? undefined,
+    };
     sending.current = true;
     setBusy(true);
     setError('');
@@ -321,6 +327,12 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
             ) : (
               <View style={styles.composer}>
                 {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+                <TutorModelPicker
+                  model={local.model}
+                  disabled={busy || Boolean(local.pending)}
+                  onChange={model => void save({ ...localRef.current, model })
+                    .catch(() => setError('Не удалось сохранить выбор модели.'))}
+                />
                 <TextInput
                   accessibilityLabel={moduleId === 'lecture' ? "Запрос к помощнику" : "Твой ответ"}
                   placeholder={moduleId === 'lecture' ? "Укажите тему или задайте вопрос…" : moduleId === 'custom' && session.messages.length === 1 ? "Введи условие задачи…" : "Напиши ответ…"}

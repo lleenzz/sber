@@ -7,6 +7,7 @@ import time
 from functools import cached_property
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 from uuid import uuid4
 
 import httpx
@@ -14,6 +15,7 @@ from dotenv import load_dotenv
 
 OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 CHAT_URL = "https://api.giga.chat/v1/chat/completions"
+TutorModel = Literal["GigaChat-2", "GigaChat-2-Pro", "GigaChat-2-Max", "GigaChat-3-Ultra"]
 
 logger = logging.getLogger("uvicorn.error.gigachat")
 
@@ -35,7 +37,7 @@ class GigaChat:
             tls.load_verify_locations(cafile=ca_bundle)
         return httpx.Client(
             transport=httpx.HTTPTransport(verify=tls, retries=1),
-            timeout=httpx.Timeout(9.0, connect=4.0),
+            timeout=httpx.Timeout(16.0, connect=4.0),
         )
 
     def _access_token(self, client: httpx.Client, key: str, scope: str, rejected: str = "") -> str:
@@ -81,6 +83,7 @@ class GigaChat:
             if response.status_code == 401:
                 token = self._access_token(client, key, scope, rejected=token)
                 response = client.post(CHAT_URL, headers={"Authorization": f"Bearer {token}"}, json=payload)
+            status = response.status_code
             response.raise_for_status()
             result = response.json()
             choice = result["choices"][0]

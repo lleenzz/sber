@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing } from '../../theme/tokens';
 import type { VisualWidget } from '../../types/chat';
 import { formatMathString } from '../RichMathText';
@@ -31,6 +31,26 @@ export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
 
   if (widget.type === 'graph') {
     return <GraphVisualization widget={widget} />;
+  }
+
+  if (widget.type === 'code') {
+    const { source, language, focus_line } = widget.data;
+    return (
+      <View style={styles.card}>
+        <Text style={styles.title}>{widget.title || 'Фрагмент кода'}</Text>
+        {language ? <Text style={styles.caption}>{language}</Text> : null}
+        <ScrollView horizontal>
+          <View style={styles.codeBlock}>
+            {source.split('\n').map((line, index) => (
+              <View key={index} style={[styles.codeRow, focus_line === index + 1 && styles.highlightedLine]}>
+                <Text style={styles.lineNumber}>{index + 1}</Text>
+                <Text selectable style={styles.codeText}>{line || ' '}</Text>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    );
   }
 
   if (widget.type === 'inclined_plane') {
@@ -132,6 +152,11 @@ export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
 }
 
 const styles = StyleSheet.create({
+  codeBlock: { backgroundColor: colors.surface, paddingVertical: spacing.xs },
+  codeRow: { flexDirection: 'row', paddingVertical: 3, paddingHorizontal: spacing.sm },
+  highlightedLine: { backgroundColor: colors.lavenderBg },
+  lineNumber: { minWidth: 28, paddingRight: spacing.sm, color: colors.textSecondary, fontFamily: monoFont },
+  codeText: { color: colors.textPrimary, fontFamily: monoFont },
   card: {
     marginTop: spacing.sm,
     backgroundColor: colors.surfaceSubtle,

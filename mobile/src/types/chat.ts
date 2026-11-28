@@ -1,5 +1,7 @@
 export type SubjectId = 'math' | 'physics' | 'cs';
 
+export type TutorModel = 'GigaChat-2' | 'GigaChat-2-Pro' | 'GigaChat-2-Max' | 'GigaChat-3-Ultra';
+
 export type BackendModule =
   | 'linear-equations'
   | 'physics'
@@ -106,10 +108,21 @@ export interface GraphVisualizationData {
   };
 }
 
+export interface CodeVisualizationData {
+  type: 'code';
+  title?: string;
+  data: {
+    language: string;
+    source: string;
+    focus_line: number | null;
+  };
+}
+
 export type BackendVisualization =
   | TableVisualizationData
   | DiagramVisualizationData
-  | GraphVisualizationData;
+  | GraphVisualizationData
+  | CodeVisualizationData;
 
 export type VisualWidget =
   | InclinedPlaneWidgetData
@@ -141,6 +154,8 @@ export interface SessionSummary {
 
 export interface ChatSession {
   id: string;
+  topicId?: string;
+  replyModel?: TutorModel | null;
   backendToken?: string;
   module?: BackendModule;
   awaitingTask?: boolean;
@@ -164,6 +179,7 @@ export interface ChatSession {
 export interface CreateSessionInput {
   subject: SubjectId;
   module?: BackendModule;
+  topic?: { id: string; title: string };
   initialTaskText?: string;
   initialAttachment?: MessageAttachment;
 }
@@ -174,6 +190,7 @@ export interface SendMessageInput {
   attachment?: MessageAttachment;
   isStuck?: boolean;
   requestId?: string;
+  model?: TutorModel | null;
 }
 
 export interface DetectedMistakeInfo {

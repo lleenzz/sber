@@ -59,6 +59,7 @@ export function ChatInputBar({
     undefined,
   );
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
   const [mathBarOpen, setMathBarOpen] = useState(false);
   const [controlledSelection, setControlledSelection] = useState<
     TextSelectionRange | undefined
@@ -160,8 +161,13 @@ export function ChatInputBar({
 
   const handleAttachFile = async () => {
     setAttachMenuOpen(false);
-    const picked = await pickDocumentFile();
-    if (picked) setAttachment(picked);
+    setAttachmentError('');
+    try {
+      const picked = await pickDocumentFile();
+      if (picked) setAttachment(picked);
+    } catch (error) {
+      setAttachmentError(error instanceof Error ? error.message : 'Не удалось выбрать документ.');
+    }
   };
 
   return (
@@ -237,9 +243,14 @@ export function ChatInputBar({
               size={16}
               color={colors.lavenderText}
             />
-            <Text style={styles.attachOptionText}>Файл (.pdf/.txt)</Text>
+            <Text style={styles.attachOptionText}>Файл PDF или DOCX</Text>
           </Pressable>
         </View>
+      ) : null}
+      {attachmentError ? (
+        <Text accessibilityRole="alert" style={styles.attachmentErrorText}>
+          {attachmentError}
+        </Text>
       ) : null}
 
       {/* Staged attachment preview */}
@@ -414,6 +425,12 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 12,
     fontWeight: '600',
+  },
+  attachmentErrorText: {
+    marginHorizontal: spacing.md,
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.danger,
   },
   stagedRow: {
     flexDirection: 'row',

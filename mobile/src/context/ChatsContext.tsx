@@ -27,6 +27,7 @@ import type {
   MistakeLogEntry,
   SendMessageInput,
   SubjectId,
+  TutorModel,
   SubjectProgressStats,
   TutorTurnResponse,
 } from '../types/chat';
@@ -169,6 +170,7 @@ interface ChatsContextValue {
   sessionErrors: Record<string, SessionSendError>;
   getChat: (id: string) => ChatSession | undefined;
   createChat: (input: CreateSessionInput) => Promise<ChatSession>;
+  setReplyModel: (id: string, model: TutorModel | null) => void;
   sendMessage: (input: SendMessageInput) => Promise<TutorTurnResponse | null>;
   retryLastMessage: (sessionId: string) => Promise<TutorTurnResponse | null>;
   clearSessionError: (sessionId: string) => void;
@@ -191,14 +193,12 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
   >({});
 
   const sessionsRef = useRef<ChatSession[]>([]);
+  const sessionWrites = useRef(Promise.resolve());
+  const sessionLoad = useRef<Promise<void> | null>(null);
   const activityRef = useRef<ActivityByDate>({});
   const mistakesRef = useRef<MistakeLogEntry[]>([]);
   const sendingRef = useRef<Record<string, boolean>>({});
   const sessionErrorsRef = useRef<Record<string, SessionSendError>>({});
-
-  useEffect(() => {
-    sessionsRef.current = sessions;
-  }, [sessions]);
 
   useEffect(() => {
     activityRef.current = activityByDate;
@@ -214,14 +214,17 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    Promise.all([
+    sessionLoad.current = Promise.allSettled([
       loadApiConfig(),
       AsyncStorage.getItem(CHATS_STORAGE_KEY),
       AsyncStorage.getItem(ACTIVITY_STORAGE_KEY),
       AsyncStorage.getItem(MISTAKES_STORAGE_KEY),
     ])
-      .then(([, chatsRaw, activityRaw, mistakesRaw]) => {
+      .then(([, chats, activity, mistakes]) => {
         if (!mounted) return;
+        const chatsRaw = chats.status === 'fulfilled' ? chats.value : null;
+        const activityRaw = activity.status === 'fulfilled' ? activity.value : null;
+        const mistakesRaw = mistakes.status === 'fulfilled' ? mistakes.value : null;
 
         if (chatsRaw) {
           const parsedChats = JSON.parse(chatsRaw) as ChatSession[];
@@ -268,10 +271,15 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
   const persistSessions = useCallback((next: ChatSession[]) => {
     sessionsRef.current = next;
     setSessions(next);
-    AsyncStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(next)).catch(
-      () => {},
-    );
+    const write = sessionWrites.current.then(() => AsyncStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(next)));
+    sessionWrites.current = write.catch(() => {});
+    return write;
   }, []);
+
+  const setReplyModel = useCallback((id: string, model: TutorModel | null) => {
+    if (sendingRef.current[id]) return;
+    persistSessions(sessionsRef.current.map(item => item.id === id ? { ...item, replyModel: model } : item));
+  }, [persistSessions]);
 
   const persistActivity = useCallback((next: ActivityByDate) => {
     activityRef.current = next;
@@ -323,35 +331,6 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
   const getChat = useCallback(
     (id: string) => sessions.find(item => item.id === id),
     [sessions],
-  );
-
-  const createChat = useCallback(
-    async (input: CreateSessionInput): Promise<ChatSession> => {
-      const created = await createSessionApi(input);
-      persistSessions([created, ...sessionsRef.current]);
-
-      if (created.antiCheatCount > 0) {
-        bumpTodayActivity(1);
-        appendMistakes([
-          {
-            id: makeMistakeId(),
-            chatId: created.id,
-            subject: created.subject,
-            topic: created.title,
-            mistakeText: `Попытка запросить готовый ответ: «${input.initialTaskText?.trim().slice(0, 72) ?? 'запрос'}»`,
-            insightText:
-              'Сократовский режим заблокировал прямое решение — нужно описать условие своими словами.',
-            resolved: false,
-            createdAt: created.createdAt,
-          },
-        ]);
-      } else if (created.currentStep > 0) {
-        bumpTodayActivity(1);
-      }
-
-      return created;
-    },
-    [appendMistakes, bumpTodayActivity, persistSessions],
   );
 
   const deleteChat = useCallback(
@@ -507,7 +486,10 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         input.requestId && /^[A-Za-z0-9-]{16,64}$/.test(input.requestId)
           ? input.requestId
           : generateRequestId();
-      const inputWithId: SendMessageInput = { ...input, requestId };
+      const inputWithId: SendMessageInput = {
+        ...input, requestId,
+        model: input.model === undefined ? current.replyModel ?? null : input.model,
+      };
 
       clearSessionError(input.sessionId);
 
@@ -671,6 +653,42 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
     [applyTurnSuccess, clearSessionError, persistSessions],
   );
 
+  const createChat = useCallback(
+    async (input: CreateSessionInput): Promise<ChatSession> => {
+      await sessionLoad.current;
+      const created = await createSessionApi(input);
+      await persistSessions([created, ...sessionsRef.current]);
+
+      const initialText = input.initialTaskText?.trim() ?? '';
+      if (created.backendToken && (initialText || input.initialAttachment)) {
+        await sendMessage({ sessionId: created.id, text: initialText, attachment: input.initialAttachment });
+        return sessionsRef.current.find(item => item.id === created.id) ?? created;
+      }
+
+      if (created.antiCheatCount > 0) {
+        bumpTodayActivity(1);
+        appendMistakes([
+          {
+            id: makeMistakeId(),
+            chatId: created.id,
+            subject: created.subject,
+            topic: created.title,
+            mistakeText: `Попытка запросить готовый ответ: «${input.initialTaskText?.trim().slice(0, 72) ?? 'запрос'}»`,
+            insightText:
+              'Сократовский режим заблокировал прямое решение — нужно описать условие своими словами.',
+            resolved: false,
+            createdAt: created.createdAt,
+          },
+        ]);
+      } else if (created.currentStep > 0) {
+        bumpTodayActivity(1);
+      }
+
+      return created;
+    },
+    [appendMistakes, bumpTodayActivity, persistSessions, sendMessage],
+  );
+
   const retryLastMessage = useCallback(
     async (sessionId: string): Promise<TutorTurnResponse | null> => {
       const errEntry = sessionErrorsRef.current[sessionId];
@@ -697,6 +715,7 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         sessionErrors,
         getChat,
         createChat,
+        setReplyModel,
         sendMessage,
         retryLastMessage,
         clearSessionError,

@@ -1,7 +1,10 @@
 import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import type { MessageAttachment } from '../types/chat';
+
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 export async function pickImageFromGallery(): Promise<MessageAttachment | null> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -62,7 +65,11 @@ export async function takePhotoWithCamera(): Promise<MessageAttachment | null> {
 
 export async function pickDocumentFile(): Promise<MessageAttachment | null> {
   const result = await DocumentPicker.getDocumentAsync({
-    type: ['application/pdf', 'text/plain'],
+    type: [
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ...(Platform.OS === 'web' ? ['.pdf', '.docx'] : []),
+    ],
     copyToCacheDirectory: true,
     multiple: false,
   });
@@ -72,6 +79,8 @@ export async function pickDocumentFile(): Promise<MessageAttachment | null> {
   }
 
   const asset = result.assets[0];
+  if (!/\.(pdf|docx)$/i.test(asset.name)) throw new Error('Выбери файл PDF или DOCX.');
+  if ((asset.size ?? 0) > MAX_DOCUMENT_BYTES) throw new Error('Файл превышает 10 МБ.');
   return {
     uri: asset.uri,
     type: 'file',
@@ -79,4 +88,17 @@ export async function pickDocumentFile(): Promise<MessageAttachment | null> {
     mimeType: asset.mimeType ?? 'application/octet-stream',
     size: asset.size,
   };
+}
+
+export async function readDocument(attachment: MessageAttachment): Promise<ArrayBuffer> {
+  if (Platform.OS !== 'web') {
+    const file = new File(attachment.uri);
+    if (file.size > MAX_DOCUMENT_BYTES) throw new Error('Файл превышает 10 МБ.');
+    return file.arrayBuffer();
+  }
+  const response = await fetch(attachment.uri);
+  if (!response.ok) throw new Error('Выбери файл заново, чтобы загрузить его в чат.');
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new Error('Файл превышает 10 МБ.');
+  return bytes;
 }

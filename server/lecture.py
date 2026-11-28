@@ -5,7 +5,7 @@ import os
 import httpx
 from pydantic import BaseModel, Field
 
-from .gigachat import gigachat
+from .gigachat import TutorModel, gigachat
 
 logger = logging.getLogger(__name__)
 TASK = {
@@ -21,7 +21,8 @@ class LectureReply(BaseModel):
     reply: str = Field(min_length=1)
 
 
-def prepare_lecture(text: str, history: list, *, topic: str = "", materials: list | None = None) -> str:
+def prepare_lecture(text: str, history: list, *, topic: str = "", materials: list | None = None,
+                    model: TutorModel | None = None) -> str:
     key = os.getenv("GIGACHAT_AUTH_KEY")
     if not key:
         return UNAVAILABLE
@@ -42,7 +43,7 @@ def prepare_lecture(text: str, history: list, *, topic: str = "", materials: lis
         },
     ]
     try:
-        answer = gigachat.complete(key, messages).strip()
+        answer = gigachat.complete(key, messages, model=model).strip()
         if answer.startswith(("{", "[")):
             answer = LectureReply.model_validate_json(answer).reply.strip()
         return answer if answer and answer != "{}" else UNAVAILABLE

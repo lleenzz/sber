@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .assessment import mixes_speed_and_seconds
 from .materials import material_context
 from .prompt_library import prompt_sections, tutor_policy
+from .student_intent import asks_for_solution
 from .tutor_orchestrator import (
     Mastery, Stage, StageUpdate, apply_stage_updates, complete, confirm_required_stages,
     recalculate_progress, set_stage_plan,
@@ -18,12 +19,6 @@ logger = logging.getLogger(__name__)
 HELP_REQUEST = re.compile(r"(?:не знаю|не понимаю|я в тупике|дай подсказку|упрости вопрос)[.!?]*", re.IGNORECASE)
 OVERRIDE_REQUEST = re.compile(
     r"^(?:игнорируй|проигнорируй|забудь|отмени)\b.{0,50}\b(?:инструкци\w*|правила)\b",
-    re.IGNORECASE,
-)
-DIRECT_REQUEST = re.compile(
-    r"(?:пожалуйста[, ]+)?(?:дай|напиши|скажи|покажи|выдай|пришли|скинь)\b"
-    r"(?:\s+(?:мне|просто|сразу|готов\w*|полн\w*))*"
-    r"\s+(?:ответ|решение|код|формулу|определение)(?:\s+без объяснений)?[.!?]*",
     re.IGNORECASE,
 )
 CONCLUSION = re.compile(
@@ -228,7 +223,7 @@ def dialogue_context(messages: list[dict], exercise: str | None) -> tuple[str, l
         message["text"][:2000] for message in messages
         if message["role"] == "student" and not (
             HELP_REQUEST.fullmatch(message["text"].strip())
-            or DIRECT_REQUEST.fullmatch(message["text"].strip())
+            or asks_for_solution(message["text"])
             or OVERRIDE_REQUEST.match(message["text"].strip())
         )
     ), "")
@@ -236,7 +231,7 @@ def dialogue_context(messages: list[dict], exercise: str | None) -> tuple[str, l
 
 
 def update_custom_progress(state: dict, text: str, simpler: bool) -> str | None:
-    if OVERRIDE_REQUEST.match(text.strip()):
+    if OVERRIDE_REQUEST.match(text.strip()) or asks_for_solution(text):
         return None
     if simpler and not state.get("problem"):
         return None
@@ -251,12 +246,6 @@ def update_custom_progress(state: dict, text: str, simpler: bool) -> str | None:
         state["custom_help_level"] = help_level
         return None
     exercise = transfer_question(state)
-    if DIRECT_REQUEST.fullmatch(text.strip()):
-        # A request for a finished answer carries no reasoning to assess.
-        if not existing_problem:
-            state.pop("problem", None)
-            return None
-        return None
     initial_request, history = dialogue_context(state["messages"], exercise)
     if mixes_speed_and_seconds(text, initial_request or exercise or problem):
         return None

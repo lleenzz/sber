@@ -18,6 +18,7 @@ from .curriculum import SKILLS
 from .gigachat import CHAT_URL, OAUTH_URL, GigaChat
 from .linear_equations import SKILLS as MATH_SKILLS
 from .main import app
+from .student_intent import SOLUTION_REFUSAL
 
 
 class GigaChatTests(unittest.TestCase):
@@ -64,6 +65,12 @@ class TutorTests(unittest.TestCase):
         reply = patch("server.main.student_reply", return_value="Ответ модели для теста.")
         self.reply = reply.start()
         self.addCleanup(reply.stop)
+        legacy = patch("server.main.create_state", side_effect=lambda module, task, intro: {
+            "module": module, "task": task, "messages": [{"role": "tutor", "text": intro}],
+            "mastered": {}, "attempts": {}, "difficulties": {}, "practice_index": 0, "complete": False,
+        })
+        legacy.start()
+        self.addCleanup(legacy.stop)
         self.client = TestClient(app)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
@@ -122,8 +129,11 @@ class TutorTests(unittest.TestCase):
     def test_solution_request_and_incompatible_units(self):
         before = self.client.get("/session", headers=self.headers).json()
         for text in ("Дай готовый ответ", "Напиши формулу"):
-            self.assertEqual(self.send(text)["progress"], before["progress"])
-            self.assertEqual(self.reply.call_args.args[1], text)
+            result = self.send(text)
+            self.assertEqual(result["progress"], before["progress"])
+            self.assertEqual(result["messages"][-1]["text"], SOLUTION_REFUSAL)
+            self.assertTrue(result["messages"][-1]["anti_cheat_triggered"])
+        self.reply.assert_not_called()
         explicit_mismatch = "Умножу 18 км/ч на 40 секунд, получится 720 метров."
         self.assertEqual(assess(explicit_mismatch, {}, "speed", [], []).difficulty, "unit_mismatch")
         session = self.send(explicit_mismatch)
