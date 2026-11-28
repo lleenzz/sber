@@ -8,19 +8,19 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-type Message = { role: 'student' | 'tutor'; text: string; request_id?: string };
+type Visualization = {
+  type: 'table' | 'diagram' | 'graph'; title: string;
+  data: Record<string, unknown>;
+};
+type Message = {
+  role: 'student' | 'tutor'; text: string; request_id?: string;
+  student_context?: string | null; visualization?: Visualization | null;
+};
 type Session = {
   task: { title: string; description: string; goal: string };
   messages: Message[];
   complete: boolean;
-  solution?: string | null;
-  understanding?: { hints: number; difficulties: string[] };
-  progress?: {
-    steps: { label: string; done: boolean }[];
-    current: string | null;
-    practice_done: number;
-    practice_total: number;
-  };
+  visible_progress?: number;
 };
 type Turn = { request_id: string; text: string; simpler: boolean };
 type LocalState = { draft: string; pending: Turn | null; session?: Session };
@@ -81,6 +81,31 @@ function Button({ label, onPress, secondary = false, disabled = false }: {
       <Text style={[styles.buttonText, secondary && styles.secondaryText]}>{label}</Text>
     </Pressable>
   );
+}
+
+function VisualizationView({ visualization }: { visualization: Visualization }) {
+  if (visualization.type === 'table') {
+    const data = visualization.data as { columns?: string[]; rows?: string[][] };
+    return <View style={styles.visualization}>
+      <Text style={styles.speaker}>{visualization.title}</Text>
+      {!!data.columns?.length && <Text style={styles.visualText}>{data.columns.join(' · ')}</Text>}
+      {data.rows?.map((row, index) => <Text key={index} style={styles.visualText}>{row.join(' · ')}</Text>)}
+    </View>;
+  }
+  if (visualization.type === 'diagram') {
+    const data = visualization.data as { nodes?: { label: string }[]; edges?: { label: string }[] };
+    return <View style={styles.visualization}>
+      <Text style={styles.speaker}>{visualization.title}</Text>
+      <Text style={styles.visualText}>{data.nodes?.map(node => node.label).join(' · ')}</Text>
+      {!!data.edges?.length && <Text style={styles.visualText}>{data.edges.map(edge => edge.label).join(' · ')}</Text>}
+    </View>;
+  }
+  const data = visualization.data as { x_label?: string; y_label?: string; series?: { label: string; points: number[][] }[] };
+  return <View style={styles.visualization}>
+    <Text style={styles.speaker}>{visualization.title}</Text>
+    <Text style={styles.visualText}>{data.x_label} / {data.y_label}</Text>
+    {data.series?.map(series => <Text key={series.label} style={styles.visualText}>{series.label}: {series.points.map(point => `(${point.join(', ')})`).join(', ')}</Text>)}
+  </View>;
 }
 
 function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveLesson }: {
@@ -248,19 +273,12 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
             <>
               <Text style={styles.condition}>{session.task.description}</Text>
               <Text style={styles.goal}>{session.task.goal}</Text>
-              {session.progress && (
+              {session.visible_progress !== undefined && (
                 <View accessibilityLiveRegion="polite" style={styles.progress}>
-                  <Text style={styles.goal}>
-                    Подтверждено {session.progress.steps.filter(step => step.done).length} из {session.progress.steps.length}
-                  </Text>
-                  <Text style={styles.goal}>
-                    {session.progress.current
-                      ? `Текущий шаг — ${session.progress.current}`
-                      : `Практика — ${session.progress.practice_done} из ${session.progress.practice_total}`}
-                  </Text>
-                  <Text style={styles.goal}>
-                    {session.progress.steps.map(step => `${step.done ? '✓' : '○'} ${step.label}`).join(' · ')}
-                  </Text>
+                  <View style={styles.progressTrack}>
+                    <View style={[styles.progressFill, { width: `${session.visible_progress}%` }]} />
+                  </View>
+                  <Text style={styles.goal}>Прогресс: {session.visible_progress}%</Text>
                 </View>
               )}
             </>
@@ -295,6 +313,8 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
               renderItem={({ item }) => (
                 <View style={[styles.bubble, item.role === 'student' && styles.student]}>
                   <Text style={styles.speaker}>{item.role === 'tutor' ? (moduleId === 'lecture' ? 'Помощник' : 'Тутор') : 'Ты'}</Text>
+                  {!!item.student_context && <Text selectable style={styles.context}>{item.student_context}</Text>}
+                  {!!item.visualization && <VisualizationView visualization={item.visualization} />}
                   <Text selectable style={styles.message}>{item.text}</Text>
                   {moduleId === 'lecture' && item.role === 'tutor' && item !== session.messages[0] && (
                     <Button label="В библиотеку" secondary onPress={() => saveLesson(
@@ -560,16 +580,17 @@ function Workspace({ kind, endpoint, initial, close, openModule }: {
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
         {kind === 'timer' ? <><ActivityTimer storageKey={key} /><FocusTimer /></> : kind === 'lab' ? <MotionLab /> : kind === 'progress' ? studyModules.map(([module, label], index) => {
           const session = sessions[index];
-          const progress = session?.progress;
+          const visibleProgress = session?.visible_progress;
           return (
             <View key={module} style={styles.bubble}>
               <Text accessibilityRole="header" style={styles.speaker}>{label}</Text>
               <Text style={styles.message}>{session?.complete ? 'Завершено' : session ? 'В процессе' : 'Ещё не начато'}</Text>
-              {progress?.steps.map(step => <Text key={step.label}>{step.done ? '✓' : '○'} {step.label}</Text>)}
-              {progress && <Text>Практика {progress.practice_done} из {progress.practice_total}</Text>}
-              {session?.understanding && <Text>Запрошено подсказок: {session.understanding.hints}</Text>}
-              {!!session?.understanding?.difficulties.length && <Text>Затруднения: {session.understanding.difficulties.join(', ')}</Text>}
-              {!!session?.solution && <Text selectable>Твой вывод: {session.solution}</Text>}
+              {visibleProgress !== undefined && <>
+                <View style={styles.workspaceProgressTrack}>
+                  <View style={[styles.workspaceProgressFill, { width: `${visibleProgress}%` }]} />
+                </View>
+                <Text>Прогресс: {visibleProgress}%</Text>
+              </>}
               <Button label={session ? 'Открыть сессию' : 'Начать занятие'} secondary onPress={() => openModule(module)} />
             </View>
           );
@@ -760,5 +781,12 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.58 },
   error: { color: '#962B24' },
   progress: { marginTop: 8, gap: 4 },
+  progressTrack: { height: 8, backgroundColor: '#DEEEE2', borderRadius: 4, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: '#7EE0A2', borderRadius: 4 },
+  workspaceProgressTrack: { height: 8, backgroundColor: '#DEEEE2', borderRadius: 4, overflow: 'hidden', marginTop: 8 },
+  workspaceProgressFill: { height: '100%', backgroundColor: '#205C48', borderRadius: 4 },
+  context: { color: '#30564D', fontSize: 14, marginBottom: 6 },
+  visualization: { borderLeftWidth: 3, borderLeftColor: '#205C48', marginBottom: 8, paddingLeft: 8, gap: 2 },
+  visualText: { color: '#30564D', fontSize: 13 },
   completed: { padding: 16, color: '#173933', fontWeight: '700', textAlign: 'center' },
 });
