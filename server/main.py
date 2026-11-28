@@ -145,6 +145,8 @@ def public(state):
 
 
 def require_invitation(x_tutor_invite: str = Header(default="")):
+    if os.getenv("TUTOR_GUEST_ACCESS") == "1":
+        return
     configured = os.getenv("TUTOR_INVITE_HASHES")
     if configured is None:
         return
