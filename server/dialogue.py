@@ -2,6 +2,9 @@ from .assessment import Assessment
 from .modules import MODULES
 
 
+REDIRECT = "Давай вернёмся к задаче и продолжим решение."
+
+
 def current_step(state: dict) -> str:
     module = MODULES[state.get("module", "physics")]
     return next(
@@ -41,10 +44,18 @@ def advance(state: dict, text: str, simpler: bool, assessment: Assessment) -> st
     step = current_step(state)
     attempts = state["attempts"]
     if simpler:
+        help_key = f"help:{step}" if step != "practice" else f"help:practice:{state['practice_index']}"
+        count = attempts.get(help_key, 0)
+        attempts[help_key] = count + 1
+        level = min(count, 1)
         if step == "practice":
-            return module.PRACTICE_HINTS[state["practice_index"]]
-        attempts[step] = attempts.get(step, 0) + 1
-        return question(state, step)
+            hints = module.PRACTICE_EXTRA_HINTS if level else module.PRACTICE_HINTS
+            return hints[state["practice_index"]]
+        if step == "final":
+            return module.FINAL_QUESTIONS[level + 1]
+        return module.SKILLS[step][level + 2]
+    if assessment.off_topic:
+        return REDIRECT + " " + question(state, step)
     if assessment.asks_for_solution:
         return question(state, step)
     if step == "practice":

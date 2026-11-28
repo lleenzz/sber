@@ -7,10 +7,12 @@ from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from .assessment import Assessment, assess
+from .custom_tutor import custom_turn
+from .lecture import INTRO as LECTURE_INTRO, TASK as LECTURE_TASK, prepare_lecture
 from .modules import MODULES
 from .dialogue import advance, current_step
 
@@ -73,7 +75,40 @@ def load(conn, key):
 
 
 def public(state):
-    return {key: state[key] for key in ("task", "messages", "complete", "solution")}
+    response = {key: state[key] for key in ("task", "messages", "complete", "solution")}
+    if state.get("module") == "lecture":
+        return response
+    response["understanding"] = {
+        "hints": sum(count for step, count in state["attempts"].items() if step.startswith("help:")),
+        "difficulties": sorted({difficulty for difficulty in state["difficulties"].values() if difficulty}),
+    }
+    if state.get("module") == "custom":
+        return response
+    module = MODULES[state.get("module", "physics")]
+    steps = [
+        {"label": label, "done": skill in state["mastered"]}
+        for skill, label in module.STEP_LABELS.items()
+    ]
+    steps.append({"label": "Самостоятельное решение", "done": bool(state["solution"])})
+    practice = state["practice_index"]
+    response["progress"] = {
+        "steps": steps,
+        "current": next((step["label"] for step in steps if not step["done"]), None),
+        "practice_done": practice,
+        "practice_total": len(module.PRACTICE),
+    }
+    return response
+
+
+def require_invitation(x_tutor_invite: str = Header(default="")):
+    configured = os.getenv("TUTOR_INVITE_HASHES")
+    if configured is None:
+        return
+    digest = hashlib.sha256(x_tutor_invite.encode()).hexdigest()
+    if not x_tutor_invite or not any(
+        secrets.compare_digest(digest, allowed.strip()) for allowed in configured.split(",")
+    ):
+        raise HTTPException(403, "Введите действующий код приглашения")
 
 
 @app.get("/health")
@@ -81,15 +116,19 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/sessions", status_code=201)
-def create_session(module: Literal["physics", "binary-search"] = "physics"):
-    curriculum = MODULES[module]
+@app.post("/sessions", status_code=201, dependencies=[Depends(require_invitation)])
+def create_session(module: Literal["physics", "binary-search", "linear-equations", "lecture", "custom"] = "physics"):
+    curriculum = MODULES.get(module)
+    task, intro = (curriculum.TASK, next(iter(curriculum.SKILLS.values()))[1]) if curriculum else (LECTURE_TASK, LECTURE_INTRO)
+    if module == "custom":
+        task = {"title": "Своя задача", "description": "Разбор с тутором", "goal": "Реши задачу по шагам."}
+        intro = "Введи условие своей задачи и расскажи, что уже удалось сделать."
     token = secrets.token_urlsafe(32)
     key = token_hash(f"Bearer {token}")
     state = {
         "module": module,
-        "task": curriculum.TASK,
-        "messages": [{"role": "tutor", "text": next(iter(curriculum.SKILLS.values()))[1]}],
+        "task": task,
+        "messages": [{"role": "tutor", "text": intro}],
         "mastered": {},
         "attempts": {},
         "difficulties": {},
@@ -102,13 +141,13 @@ def create_session(module: Literal["physics", "binary-search"] = "physics"):
     return {"token": token, "session": public(state)}
 
 
-@app.get("/session")
+@app.get("/session", dependencies=[Depends(require_invitation)])
 def get_session(authorization: str | None = Header(default=None)):
     with closing(connect()) as conn:
         return public(load(conn, token_hash(authorization))[0])
 
 
-@app.post("/session/turns")
+@app.post("/session/turns", dependencies=[Depends(require_invitation)])
 def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
     key = token_hash(authorization)
     payload = turn.model_dump_json()
@@ -126,12 +165,26 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
             if state["complete"]:
                 return public(state)
 
-            step = current_step(state)
-            assessment = Assessment()
-            if not turn.simpler and step != "practice":
-                assessment = assess(turn.text, state["task"], step, state["messages"][-12:], list(state["mastered"]), state.get("module", "physics"))
-            message = turn.text if not turn.simpler else "Нужен вопрос попроще"
-            reply = advance(state, turn.text, turn.simpler, assessment)
+            message = "Я в тупике" if turn.simpler else turn.text
+            if state.get("module") == "custom":
+                reply = custom_turn(state, turn.text, turn.simpler)
+            elif state.get("module") == "lecture":
+                if turn.simpler:
+                    raise HTTPException(422, "Для подготовки к лекции введи запрос")
+                reply = prepare_lecture(turn.text, state["messages"][-12:])
+            else:
+                step = current_step(state)
+                assessment = Assessment()
+                if not turn.simpler and (
+                    step != "practice" or MODULES[state.get("module", "physics")].check_practice(
+                        turn.text, state["practice_index"],
+                    ) is None
+                ):
+                    assessment = assess(
+                        turn.text, state["task"], step, state["messages"][-12:],
+                        list(state["mastered"]), state.get("module", "physics"),
+                    )
+                reply = advance(state, turn.text, turn.simpler, assessment)
             state["messages"].extend([
                 {"role": "student", "text": message, "request_id": turn.request_id},
                 {"role": "tutor", "text": reply},

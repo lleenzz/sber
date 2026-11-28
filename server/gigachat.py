@@ -56,15 +56,17 @@ class GigaChat:
             self._credentials = (key, scope)
             return self._token
 
-    def complete(self, key: str, messages: list[dict], schema: dict) -> str:
+    def complete(self, key: str, messages: list[dict], schema: dict | None = None) -> str:
         scope = os.getenv("GIGACHAT_SCOPE") or "GIGACHAT_API_PERS"
         payload = {
             "model": os.getenv("GIGACHAT_MODEL") or "GigaChat-2",
             "messages": messages,
             "temperature": 0.1,
             "max_tokens": 900,
-            "response_format": {"type": "json_schema", "schema": schema, "strict": True},
+
         }
+        if schema is not None:
+            payload["response_format"] = {"type": "json_schema", "schema": schema, "strict": True}
         client = self.client
         token = self._access_token(client, key, scope)
         response = client.post(CHAT_URL, headers={"Authorization": f"Bearer {token}"}, json=payload)
