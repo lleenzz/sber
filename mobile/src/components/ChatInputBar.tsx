@@ -59,6 +59,7 @@ export function ChatInputBar({
     undefined,
   );
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
   const lastRestoredIdRef = useRef<string | null>(null);
   const lastClearedIdRef = useRef<string | null>(null);
 
@@ -119,8 +120,13 @@ export function ChatInputBar({
 
   const handleAttachFile = async () => {
     setAttachMenuOpen(false);
-    const picked = await pickDocumentFile();
-    if (picked) setAttachment(picked);
+    setAttachmentError('');
+    try {
+      const picked = await pickDocumentFile();
+      if (picked) setAttachment(picked);
+    } catch (error) {
+      setAttachmentError(error instanceof Error ? error.message : 'Не удалось выбрать документ.');
+    }
   };
 
   return (
@@ -163,10 +169,11 @@ export function ChatInputBar({
               size={16}
               color={colors.lavenderText}
             />
-            <Text style={styles.attachOptionText}>Файл (.pdf/.txt)</Text>
+            <Text style={styles.attachOptionText}>Файл PDF или DOCX</Text>
           </Pressable>
         </View>
       ) : null}
+      {attachmentError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{attachmentError}</Text> : null}
 
       {/* Staged attachment preview */}
       {attachment ? (

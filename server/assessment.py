@@ -11,13 +11,9 @@ from pydantic import BaseModel, Field
 from .modules import MODULES
 from .gigachat import gigachat
 from .prompt_library import prompt_sections
+from .student_intent import asks_for_solution
 
 logger = logging.getLogger(__name__)
-REQUEST = re.compile(
-    r"(?:дай|напиши|покажи|выдай|пришли|скажи|сгенерируй).{0,35}"
-    r"(?:код|решение|ответ|формулу|строк)|готов(?:ый|ое|ую)\s+(?:код|ответ|решение|формулу)",
-    re.IGNORECASE | re.DOTALL,
-)
 MIXED_UNITS = re.compile(
     r"^\s*умнож(?:у|аем|им)\s+\d+(?:[.,]\d+)?\s*км\s*/\s*ч"
     r"\s+на\s+\d+(?:[.,]\d+)?\s*(?:секунд\w*|с\b)"
@@ -62,7 +58,7 @@ def mixes_speed_and_seconds(text: str, condition: str = "") -> bool:
 
 def assess(text: str, task: dict, step: str, history: list, mastered: list, module_id: str = "physics") -> Assessment | None:
     module = MODULES[module_id]
-    if REQUEST.search(text):
+    if asks_for_solution(text):
         return Assessment(asks_for_solution=True)
     if module_id == "physics" and mixes_speed_and_seconds(text, task.get("description", "")):
         return Assessment(difficulty="unit_mismatch")

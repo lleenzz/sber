@@ -17,7 +17,9 @@ import { ChatInputBar } from '../../src/components/ChatInputBar';
 import { KrokratMascot } from '../../src/components/KrokratMascot';
 import { StepProgressBar } from '../../src/components/StepProgressBar';
 import { TaskConditionModal } from '../../src/components/TaskConditionModal';
+import { TutorModelPicker } from '../../src/components/TutorModelPicker';
 import { useChats } from '../../src/context/ChatsContext';
+import { getApiConfig, subscribeApiConfig } from '../../src/services/config';
 import { buildGreetingText } from '../../src/services/mockApi';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
 import type { ChatMessage, MessageAttachment } from '../../src/types/chat';
@@ -38,6 +40,8 @@ export default function ChatScreen() {
     clearSessionError,
     sendingSessionIds,
     sessionErrors,
+    isLoaded,
+    setReplyModel,
   } = useChats();
 
   const session = id ? getChat(id) : undefined;
@@ -45,12 +49,14 @@ export default function ChatScreen() {
   const sessionError = id ? sessionErrors[id] : undefined;
 
   const [conditionModalOpen, setConditionModalOpen] = useState(false);
+  const [apiConfig, setApiConfig] = useState(getApiConfig);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [clearDraftOnSuccess, setClearDraftOnSuccess] = useState<{
     id: string;
     text: string;
   } | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  useEffect(() => subscribeApiConfig(setApiConfig), []);
 
   const restoredDraft = useMemo(() => {
     if (!sessionError || sessionError.failedInput.isStuck) return null;
@@ -86,11 +92,13 @@ export default function ChatScreen() {
   if (!session) {
     return (
       <SafeAreaView style={styles.missingContainer}>
+        {!isLoaded ? <ActivityIndicator color={colors.primary} /> : <>
         <Ionicons name="alert-circle-outline" size={36} color={colors.textMuted} />
         <Text style={styles.missingTitle}>Чат не найден</Text>
         <Pressable style={styles.backHomeBtn} onPress={() => router.replace('/')}>
           <Text style={styles.backHomeText}>На главную</Text>
         </Pressable>
+        </>}
       </SafeAreaView>
     );
   }
@@ -186,6 +194,10 @@ export default function ChatScreen() {
           </Pressable>
         </View>
 
+        {session.backendToken && !apiConfig.useMock && !session.isCompleted ? (
+          <TutorModelPicker model={session.replyModel} disabled={isSending} onChange={model => setReplyModel(session.id, model)} />
+        ) : null}
+
         {session.module === 'lecture' ? (
           <View style={styles.lecturePill}>
             <Ionicons name="easel-outline" size={14} color={colors.primary} />
@@ -228,7 +240,7 @@ export default function ChatScreen() {
                   <Text style={styles.welcomeText}>
                     {session.messages.length === 0
                       ? buildGreetingText(session.subject)
-                      : `Отправь условие задачи по предмету «${subjectMeta.label}» текстом, фото или файлом (.pdf / .txt) — разберём шаг за шагом.`}
+                      : `Отправь условие задачи по предмету «${subjectMeta.label}» текстом или приложи PDF или DOCX.`}
                   </Text>
                 </View>
               </View>

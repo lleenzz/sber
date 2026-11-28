@@ -170,8 +170,14 @@ export default function HomeTabScreen() {
   };
 
   const handlePickFile = async () => {
-    const file = await pickDocumentFile();
-    if (file) setAttachment(file);
+    setCreateError(null);
+    setLastFailedAction(null);
+    try {
+      const file = await pickDocumentFile();
+      if (file) setAttachment(file);
+    } catch (error) {
+      setCreateError(getErrorMessage(error));
+    }
   };
 
   const handleStartWithTask = async () => {
@@ -498,7 +504,7 @@ export default function HomeTabScreen() {
                 size={16}
                 color={colors.lavenderText}
               />
-              <Text style={styles.attachBtnText}>Файл (.pdf / .txt)</Text>
+              <Text style={styles.attachBtnText}>Файл PDF или DOCX</Text>
             </Pressable>
           </View>
 

@@ -26,8 +26,9 @@ import {
   mockCreateSession,
   mockSendMessage,
 } from './mockApi';
+import { readDocument } from '../utils/attachments';
 
-export const REQUEST_TIMEOUT_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 65_000;
 const TOTAL_STEPS = 4;
 
 export interface BackendMessage {
@@ -36,6 +37,7 @@ export interface BackendMessage {
   request_id?: string;
   student_context?: string | null;
   visualization?: BackendVisualization | null;
+  anti_cheat_triggered?: boolean;
 }
 
 export interface BackendSession {
@@ -43,6 +45,7 @@ export interface BackendSession {
   messages: BackendMessage[];
   complete: boolean;
   visible_progress?: number;
+  awaiting_task?: boolean;
 }
 
 interface BackendCreateSessionResponse {
@@ -113,15 +116,14 @@ function buildHttpErrorMessage(status: number, detail?: string): string {
       ? `${cleanDetail} (409)`
       : 'Конфликт состояния сессии (409). Проверьте синхронизацию или повторите отправку.';
   }
+  if (status === 413) return cleanDetail || 'Файл превышает 10 МБ.';
   if (status === 422) {
     return cleanDetail
       ? `Некорректный запрос (422): ${cleanDetail}`
       : 'Сервер отклонил запрос (422). Проверьте текст сообщения или условие задачи.';
   }
   if (status === 503) {
-    return cleanDetail
-      ? `Сервис GigaChat временно перегружен (503): ${cleanDetail}`
-      : 'Сервис GigaChat временно перегружен (503). Повторите запрос чуть позже.';
+    return cleanDetail || 'GigaChat временно недоступен. Повтори отправку позже.';
   }
   if (status >= 500) {
     return cleanDetail
@@ -218,7 +220,7 @@ async function fetchJson<T>(
     }
     if (timedOut || (error instanceof Error && error.name === 'AbortError')) {
       throw new ApiError(
-        'Превышено время ожидания ответа (30 сек). Проверьте соединение с сервером и повторите отправку.',
+        'Сервер долго отвечает. Проверь соединение и повтори отправку.',
         { isTimeout: true, isNetworkError: true },
       );
     }
@@ -326,6 +328,23 @@ export function sanitizeVisualization(
   if (!data || typeof data !== 'object') return undefined;
   const dataObj = data as Record<string, unknown>;
 
+  if (type === 'code') {
+    const source = dataObj.source;
+    if (typeof source !== 'string' || !source.trim() || source.length > 3000) return undefined;
+    const lineCount = source.split('\n').length;
+    if (lineCount > 41) return undefined;
+    const line = dataObj.focus_line;
+    return {
+      type: 'code',
+      title,
+      data: {
+        source,
+        language: typeof dataObj.language === 'string' ? dataObj.language.slice(0, 20) : '',
+        focus_line: typeof line === 'number' && Number.isInteger(line) && line >= 1 && line <= lineCount ? line : null,
+      },
+    };
+  }
+
   if (type === 'table') {
     const rawCols = Array.isArray(dataObj.columns) ? dataObj.columns : [];
     const columns = rawCols.map(c => String(c ?? ''));
@@ -418,7 +437,7 @@ export function sanitizeVisualization(
       const xMin = obj.x_min;
       const xMax = obj.x_max;
       if (
-        expression &&
+        expression && expression.length <= 100 &&
         typeof xMin === 'number' &&
         typeof xMax === 'number' &&
         Number.isFinite(xMin) &&
@@ -484,6 +503,7 @@ function mapSingleBackendMessage(
     requestId: msg.request_id ?? options?.existing?.requestId,
     attachment: options?.existing?.attachment ?? options?.attachment,
     isStuckRequest: options?.existing?.isStuckRequest,
+    antiCheatTriggered: msg.anti_cheat_triggered,
     studentContext,
     widget: widget ?? options?.existing?.widget,
   };
@@ -608,7 +628,7 @@ function estimateStepFromBackend(
   if (typeof visibleProgress === 'number') {
     if (visibleProgress >= 75) return 3;
     if (visibleProgress >= 50) return 2;
-    if (visibleProgress > 0) return Math.max(1, currentStep);
+    return 1;
   }
   if (isStuck) {
     return Math.max(1, currentStep);
@@ -622,6 +642,7 @@ function deriveFirstTurnText(
 ): string {
   const trimmed = text?.trim() ?? '';
   if (trimmed) return trimmed.slice(0, 6000);
+  if (attachment?.type === 'file') return 'Помоги разобрать задачу из прикреплённого документа.';
   if (attachment?.name) {
     return `Прикреплён файл: ${attachment.name}`.slice(0, 6000);
   }
@@ -675,6 +696,27 @@ export async function getSessionApi(token: string): Promise<BackendSession> {
   });
 }
 
+async function uploadDocument(
+  apiBaseUrl: string, inviteCode: string, token: string, attachment?: MessageAttachment,
+): Promise<void> {
+  if (attachment?.type !== 'file') return;
+  let body: ArrayBuffer;
+  try {
+    body = await readDocument(attachment);
+  } catch (error) {
+    throw new ApiError(getErrorMessage(error));
+  }
+  await fetchJson<BackendSession>(apiBaseUrl, '/session/materials', {
+    method: 'POST',
+    headers: buildAuthAndInviteHeaders(inviteCode, {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/octet-stream',
+      'X-Document-Name': encodeURIComponent(attachment.name ?? ''),
+    }),
+    body,
+  });
+}
+
 export async function createSessionApi(
   input: CreateSessionInput,
 ): Promise<ChatSession> {
@@ -685,7 +727,11 @@ export async function createSessionApi(
 
   // Safe fallback to offline mock for DEMO mode or empty URL
   if (useMock || !apiBaseUrl) {
-    return mockCreateSession(input);
+    if (input.initialAttachment?.type === 'file') {
+      throw new ApiError('Для отправки PDF или DOCX подключи сервер в настройках.');
+    }
+    const session = await mockCreateSession(input);
+    return input.topic ? { ...session, topicId: input.topic.id, title: input.topic.title, awaitingTask: false } : session;
   }
 
   const created = await fetchJson<BackendCreateSessionResponse>(
@@ -693,76 +739,35 @@ export async function createSessionApi(
     `/sessions?module=${encodeURIComponent(moduleParam)}`,
     {
       method: 'POST',
-      headers: buildAuthAndInviteHeaders(inviteCode),
+      headers: buildAuthAndInviteHeaders(inviteCode, input.topic ? { 'Content-Type': 'application/json' } : {}),
+      body: input.topic ? JSON.stringify({ topic: input.topic.title, category: input.subject }) : undefined,
     },
   );
 
-  let backendSession = created.session;
-  const firstTurnText = deriveFirstTurnText(
-    input.initialTaskText,
-    input.initialAttachment,
-  );
-  const hasInitialTask = firstTurnText.length > 0;
-
-  if (hasInitialTask) {
-    backendSession = await fetchJson<BackendSession>(
-      apiBaseUrl,
-      '/session/turns',
-      {
-        method: 'POST',
-        headers: buildAuthAndInviteHeaders(inviteCode, {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${created.token}`,
-        }),
-        body: JSON.stringify({
-          request_id: generateRequestId(),
-          text: firstTurnText,
-          simpler: false,
-        }),
-      },
-    );
-  }
-
+  const backendSession = created.session;
   const timestamp = nowIso();
-  const awaitingTask = moduleParam === 'custom' && !hasInitialTask;
+  const awaitingTask = backendSession.awaiting_task ?? (moduleParam === 'custom' && !input.topic);
   const isCompleted = Boolean(backendSession.complete);
   const visibleProgress = computeVisibleProgress(backendSession, moduleParam);
-  const currentStep = isCompleted
-    ? TOTAL_STEPS
-    : awaitingTask
-      ? 0
-      : hasInitialTask
-        ? 2
-        : 1;
+  const currentStep = isCompleted ? TOTAL_STEPS : awaitingTask ? 0 : 1;
 
   return {
     id: uid('chat'),
+    topicId: input.topic?.id,
     backendToken: created.token,
     module: moduleParam,
     awaitingTask,
     visibleProgress,
     subject: input.subject,
-    title: extractTaskTitle(backendSession.task, firstTurnText, awaitingTask),
-    taskCondition: formatTaskCondition(
-      backendSession.task,
-      firstTurnText,
-      awaitingTask,
-    ),
-    taskAttachment: awaitingTask ? undefined : input.initialAttachment,
+    title: input.topic?.title ?? extractTaskTitle(backendSession.task, undefined, awaitingTask),
+    taskCondition: formatTaskCondition(backendSession.task, undefined, awaitingTask),
     currentStep,
     totalSteps: TOTAL_STEPS,
     difficulty: 'medium',
     antiCheatCount: 0,
     stuckCount: 0,
     isCompleted,
-    summary: isCompleted
-      ? buildBackendSummary(backendSession, 0, 0, TOTAL_STEPS, firstTurnText)
-      : undefined,
-    messages: mapBackendMessages(
-      backendSession.messages,
-      input.subject,
-      input.initialAttachment,
-    ),
+    messages: mapBackendMessages(backendSession.messages, input.subject),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -797,8 +802,9 @@ export function buildTurnResponseFromBackend(
   };
 
   const isCompleted = Boolean(backendSession.complete);
+  const antiCheatTriggered = Boolean(tutorMessage.antiCheatTriggered);
   const visibleProgress = computeVisibleProgress(backendSession, session.module);
-  const nextStep = estimateStepFromBackend(
+  const nextStep = antiCheatTriggered ? session.currentStep : estimateStepFromBackend(
     backendSession,
     session.currentStep,
     isStuck,
@@ -815,10 +821,12 @@ export function buildTurnResponseFromBackend(
     Array.isArray(backendSession.messages) && backendSession.messages.length > 0;
   const awaitingTask =
     session.module === 'custom'
-      ? Boolean(session.awaitingTask) && !hasMessages
+      ? backendSession.awaiting_task ?? (Boolean(session.awaitingTask) && (antiCheatTriggered || !hasMessages))
       : false;
 
-  const taskTitle = extractTaskTitle(
+  const taskTitle = session.topicId || !session.awaitingTask || antiCheatTriggered ? session.title
+    : options.attachment?.type === 'file' ? options.attachment.name ?? 'Задача из документа'
+    : extractTaskTitle(
     backendSession.task,
     options.lastStudentText,
     awaitingTask,
@@ -834,11 +842,11 @@ export function buildTurnResponseFromBackend(
 
   return {
     tutorMessage,
-    nextStep,
+    nextStep: awaitingTask ? 0 : nextStep,
     visibleProgress,
     awaitingTask,
-    difficulty: nextDifficulty,
-    antiCheatTriggered: false,
+    difficulty: antiCheatTriggered ? session.difficulty : nextDifficulty,
+    antiCheatTriggered,
     isCompleted,
     taskTitle,
     taskCondition,
@@ -864,6 +872,9 @@ export async function sendMessageApi(
 
   // Safe fallback to mock when in DEMO mode or session was created offline without backendToken
   if (useMock || !apiBaseUrl || !session.backendToken) {
+    if (input.attachment?.type === 'file') {
+      throw new ApiError('Для отправки PDF или DOCX открой чат, подключённый к серверу.');
+    }
     return mockSendMessage(session, input);
   }
 
@@ -884,6 +895,7 @@ export async function sendMessageApi(
       ? input.requestId
       : generateRequestId();
 
+  await uploadDocument(apiBaseUrl, inviteCode, session.backendToken, input.attachment);
   const backendSession = await fetchJson<BackendSession>(
     apiBaseUrl,
     '/session/turns',
@@ -897,6 +909,7 @@ export async function sendMessageApi(
         request_id: requestId,
         text: safeText,
         simpler: isStuck,
+        model: input.model ?? undefined,
       }),
     },
   );

@@ -104,7 +104,8 @@ export default function LearnTabScreen() {
     setIsCreating(true);
     setCreatingTopicId(topic.id);
     try {
-      const session = await createChat({
+      const existing = sessions.find(session => session.module === topic.module && !session.isCompleted);
+      const session = existing ?? await createChat({
         subject: topic.subject,
         module: topic.module,
       });

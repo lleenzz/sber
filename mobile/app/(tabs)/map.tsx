@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
 import { useChats } from '../../src/context/ChatsContext';
+import { getErrorMessage } from '../../src/services/api';
 import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { SubjectId } from '../../src/types/chat';
 
@@ -287,7 +288,7 @@ const NODE_WIDTH_DOUBLE = 142;
 
 export default function KnowledgeMapScreen() {
   const router = useRouter();
-  const { createChat } = useChats();
+  const { createChat, sessions, isLoaded } = useChats();
 
   const [subject, setSubject] = useState<SubjectId>('math');
   const [selectedIds, setSelectedIds] = useState<Record<SubjectId, string>>({
@@ -297,6 +298,7 @@ export default function KnowledgeMapScreen() {
   });
   const [canvasWidth, setCanvasWidth] = useState(320);
   const [isCreating, setIsCreating] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const mapData = MAPS_BY_SUBJECT[subject];
   const selectedId = selectedIds[subject];
@@ -340,11 +342,20 @@ export default function KnowledgeMapScreen() {
   };
 
   const handleOpenTopicChat = async () => {
-    if (isCreating) return;
+    if (isCreating || !isLoaded) return;
     setIsCreating(true);
+    setChatError(null);
     try {
-      const session = await createChat({ subject });
+      const id = `${subject}:${selectedNode.id}`;
+      const existing = sessions.find(session => session.topicId === id && !session.isCompleted);
+      const session = existing ?? await createChat({
+        subject,
+        module: 'custom',
+        topic: { id, title: selectedNode.label },
+      });
       router.push(`/chat/${session.id}`);
+    } catch (error) {
+      setChatError(getErrorMessage(error));
     } finally {
       setIsCreating(false);
     }
@@ -532,7 +543,7 @@ export default function KnowledgeMapScreen() {
 
           <Pressable
             onPress={handleOpenTopicChat}
-            disabled={isCreating}
+            disabled={isCreating || !isLoaded}
             style={({ pressed }) => [
               styles.topicBtn,
               pressed && styles.pressed,
@@ -551,6 +562,7 @@ export default function KnowledgeMapScreen() {
               </>
             )}
           </Pressable>
+          {chatError ? <Text accessibilityRole="alert" style={{ color: colors.danger }}>{chatError}</Text> : null}
         </View>
       </ScrollView>
     </SafeAreaView>
