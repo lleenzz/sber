@@ -3,16 +3,10 @@ import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from 'expo-crypt
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, AppState, FlatList, KeyboardAvoidingView, Platform, Pressable,
+  ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable,
   ScrollView, Share, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { chatKey, createChat, readCabinet, readCachedSession, type ChatDetails, type ChatRecord } from './cabinet';
-import { pickAndUpload } from './materialUpload';
-import {
-  activityTime, initialActivity, initialPomodoro, phaseDuration, remainingInterval,
-  togglePomodoro, validActivity, validMinutes, validPomodoro,
-} from './timers';
 
 type Message = { role: 'student' | 'tutor'; text: string; request_id?: string };
 type Session = {
@@ -20,7 +14,6 @@ type Session = {
   messages: Message[];
   complete: boolean;
   solution?: string | null;
-  materials?: { name: string; truncated: boolean }[];
   understanding?: { hints: number; difficulties: string[] };
   progress?: {
     steps: { label: string; done: boolean }[];
@@ -31,8 +24,21 @@ type Session = {
 };
 type Turn = { request_id: string; text: string; simpler: boolean };
 type LocalState = { draft: string; pending: Turn | null; session?: Session };
+type ModuleId = 'physics' | 'binary-search' | 'linear-equations' | 'lecture' | 'custom';
+
 const configuredEndpoint = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
 const endpointKey = 'physics-api-url';
+const moduleKey = 'tutor-selected-module';
+const studyModules = [
+  ['linear-equations', 'Линейные уравнения'],
+  ['binary-search', 'Бинарный поиск'],
+  ['physics', 'Равномерное движение'],
+  ['custom', 'Своя задача'],
+] as const;
+
+function chatKey(endpoint: string, module: ModuleId) {
+  return digestStringAsync(CryptoDigestAlgorithm.SHA256, `${module}:${endpoint}`);
+}
 
 class ApiError extends Error {
   constructor(readonly status: number) {
@@ -40,7 +46,7 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(endpoint: string, path: string, token?: string, body?: Turn | ChatDetails, inviteCode?: string): Promise<T> {
+async function request<T>(endpoint: string, path: string, token?: string, body?: Turn, inviteCode?: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35000);
   try {
@@ -77,13 +83,9 @@ function Button({ label, onPress, secondary = false, disabled = false }: {
   );
 }
 
-function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLesson }: {
-  endpoint: string; record: ChatRecord; inviteCode: string; showCabinet: () => void;
-  changeServer: () => void; saveLesson: (title: string, body: string) => void;
+function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveLesson }: {
+  endpoint: string; moduleId: ModuleId; inviteCode: string; showModules: () => void; changeServer?: () => void; saveLesson: (title: string, body: string) => void;
 }) {
-  const moduleId = record.module;
-  const canAttach = moduleId === 'custom' || moduleId === 'lecture';
-  const [uploading, setUploading] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [local, setLocal] = useState<LocalState>({ draft: '', pending: null });
   const [busy, setBusy] = useState(true);
@@ -133,7 +135,7 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
     setBusy(true);
     setError('');
     try {
-      const key = await chatKey(endpoint, record);
+      const key = await chatKey(endpoint, moduleId);
       storageKey.current = `chat-${key}`;
       const [stored, history] = await Promise.all([
         AsyncStorage.getItem(storageKey.current),
@@ -154,27 +156,13 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
           return;
         } catch (failure) {
           if (!(failure instanceof ApiError) || failure.status !== 404) throw failure;
-          if (localRef.current.session) {
-            setOffline(true);
-            setError('Сессия на сервере недоступна. История осталась на устройстве.');
-            return;
-          }
           tokenRef.current = '';
           setSession(null);
           await save({ draft: localRef.current.draft, pending: null });
           await AsyncStorage.removeItem(`${storageKey.current}-history`);
         }
       }
-      if (!token && localRef.current.session) {
-        setSession(localRef.current.session);
-        setOffline(true);
-        setError('Ключ сессии недоступен. История осталась на устройстве.');
-        return;
-      }
-      const details = record.legacy ? undefined : { topic: record.topic, category: record.category };
-      const created = await request<{ token: string; session: Session }>(
-        endpoint, `/sessions?module=${moduleId}`, undefined, details, inviteCode,
-      );
+      const created = await request<{ token: string; session: Session }>(endpoint, `/sessions?module=${moduleId}`, undefined, undefined, inviteCode);
       await SecureStore.setItemAsync(`session-${key}`, created.token);
       tokenRef.current = created.token;
       await receive(created.session);
@@ -197,21 +185,23 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
 
   useEffect(() => { void restore(); }, []);
 
-  async function attach() {
-    if (sending.current || !tokenRef.current) return;
+  async function newSession() {
+    if (sending.current || !storageKey.current) return;
     sending.current = true;
-    setUploading(true);
     setBusy(true);
     setError('');
     try {
-      const updated = await pickAndUpload<Session>(endpoint, tokenRef.current, inviteCode);
-      if (updated) await receive(updated);
-    } catch (failure) {
-      setError(failure instanceof Error && failure.name === 'Error'
-        ? failure.message : 'Не удалось загрузить материал. Проверь подключение и повтори попытку.');
+      const created = await request<{ token: string; session: Session }>(
+        endpoint, `/sessions?module=${moduleId}`, undefined, undefined, inviteCode,
+      );
+      await SecureStore.setItemAsync(storageKey.current.replace(/^chat-/, 'session-'), created.token);
+      tokenRef.current = created.token;
+      await save({ draft: '', pending: null });
+      await receive(created.session);
+    } catch {
+      setError('Не удалось начать новую сессию.');
     } finally {
       sending.current = false;
-      setUploading(false);
       setBusy(false);
     }
   }
@@ -250,10 +240,10 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
-          <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} onPress={showCabinet} style={styles.back}>
-            <Text style={styles.backLabel}>‹ Личный кабинет</Text>
+          <Pressable accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }} onPress={showModules} style={styles.back}>
+            <Text style={styles.backLabel}>‹ На главную</Text>
           </Pressable>
-          <Text accessibilityRole="header" style={styles.title}>{record.topic}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{session?.task.title ?? 'Сократовский тутор'}</Text>
           {session && (
             <>
               <Text style={styles.condition}>{session.task.description}</Text>
@@ -290,7 +280,7 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
           <>
             {offline && (
               <View style={styles.connection}>
-                <Text accessibilityRole="alert" style={styles.error}>{error || 'Показана сохранённая история.'}</Text>
+                <Text accessibilityRole="alert" style={styles.error}>Показана сохранённая история.</Text>
                 <Button label="Обновить" secondary disabled={busy} onPress={() => void restore()} />
               </View>
             )}
@@ -300,14 +290,6 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
               keyExtractor={(_, index) => String(index)}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.history}
-              ListHeaderComponent={session.materials?.length ? (
-                <View style={styles.bubble}>
-                  <Text style={styles.speaker}>Материалы чата</Text>
-                  {session.materials.map((file, index) => <Text key={index} style={styles.message}>
-                    {file.name}{file.truncated ? ' · сохранена часть текста' : ''}
-                  </Text>)}
-                </View>
-              ) : null}
               onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
               onLayout={() => list.current?.scrollToEnd({ animated: false })}
               renderItem={({ item }) => (
@@ -323,17 +305,18 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
                 </View>
               )}
             />
+            {(moduleId === 'lecture' || moduleId === 'custom') && (
+              <Button label={moduleId === 'custom' ? 'Новая задача' : 'Новая лекция'} secondary
+                disabled={busy || !!local.pending || session.messages.length < 2} onPress={() => void newSession()} />
+            )}
             {session.complete ? (
               <Text accessibilityRole="header" style={styles.completed}>Модуль пройден</Text>
             ) : (
               <View style={styles.composer}>
-                {!offline && !!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-                {!!session.materials?.length && <Text accessibilityLiveRegion="polite" style={styles.speaker}>
-                  Материалов в чате: {session.materials.length}
-                </Text>}
+                {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
                 <TextInput
                   accessibilityLabel={moduleId === 'lecture' ? "Запрос к помощнику" : "Твой ответ"}
-                  placeholder={moduleId === 'lecture' ? "Укажите тему или задайте вопрос…" : moduleId === 'custom' && session.messages.length === 1 ? "Задай вопрос по теме или введи условие…" : "Напиши ответ…"}
+                  placeholder={moduleId === 'lecture' ? "Укажите тему или задайте вопрос…" : moduleId === 'custom' && session.messages.length === 1 ? "Введи условие задачи…" : "Напиши ответ…"}
                   placeholderTextColor="#566766"
                   multiline
                   submitBehavior="newline"
@@ -351,8 +334,6 @@ function Chat({ endpoint, record, inviteCode, showCabinet, changeServer, saveLes
                   }}
                 />
                 <View style={styles.actions}>
-                  {canAttach && <Button label={uploading ? 'Загружаем…' : 'Прикрепить PDF или DOCX'} secondary
-                    disabled={busy || offline || !!local.pending} onPress={() => void attach()} />}
                   {moduleId !== 'lecture' && (
                     <Button label="Я в тупике" secondary disabled={busy || !!local.pending} onPress={() => void send(true)} />
                   )}
@@ -379,143 +360,101 @@ const workspaceTitles: Record<WorkspaceKind, string> = {
   timer: 'Фокус и отдых', lab: 'Лаборатория движения',
 };
 
-function useTimerStorage<T>(storageKey: string, initial: T, validate: (value: T | null) => value is T) {
-  const [value, setValue] = useState<T>();
+type Activity = { accumulated: number; startedAt: number | null };
+
+function ActivityTimer({ storageKey }: { storageKey: string }) {
+  const [activity, setActivity] = useState<Activity>();
+  const [now, setNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const writing = useRef(false);
 
   useEffect(() => {
-    let active = true;
-    void AsyncStorage.getItem(storageKey).then(raw => {
-      if (!active) return;
-      if (raw === null) {
-        setValue(initial);
-        return;
-      }
-      const stored = JSON.parse(raw) as T | null;
-      if (!validate(stored)) throw new Error('Invalid timer data');
-      setValue(stored);
-    }).catch(() => {
-      if (!active) return;
-      setValue(initial);
-      setError('Не удалось восстановить сохранённый таймер. Можно начать новый отсчёт.');
-    });
-    return () => { active = false; };
-  }, [storageKey, initial, validate]);
+    void AsyncStorage.getItem(storageKey).then(value => {
+      setActivity(value ? JSON.parse(value) as Activity : { accumulated: 0, startedAt: null });
+    }).catch(() => setError('Не удалось загрузить секундомер.'));
+  }, [storageKey]);
+  useEffect(() => {
+    if (!activity?.startedAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [activity?.startedAt]);
 
-  async function save(next: T) {
-    if (writing.current) return;
-    writing.current = true;
+  async function save(next: Activity) {
     setSaving(true);
     setError('');
     try {
       await AsyncStorage.setItem(storageKey, JSON.stringify(next));
-      setValue(next);
+      setNow(Date.now());
+      setActivity(next);
     } catch {
-      setError('Не удалось сохранить состояние таймера. Попробуй ещё раз.');
+      setError('Не удалось сохранить время.');
     } finally {
-      writing.current = false;
       setSaving(false);
     }
   }
 
-  return { value, saving, error, save };
-}
-
-function useClock(running: boolean) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!running) return;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    function update(state: string | null) {
-      clearInterval(timer);
-      if (state === 'background' || state === 'inactive') return;
-      setNow(Date.now());
-      timer = setInterval(() => setNow(Date.now()), 250);
-    }
-    update(AppState.currentState);
-    const subscription = AppState.addEventListener('change', update);
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  }, [running]);
-  return now;
-}
-
-function ActivityTimer({ storageKey }: { storageKey: string }) {
-  const { value: activity, saving, error, save } = useTimerStorage(storageKey, initialActivity, validActivity);
-  const running = activity?.startedAt != null;
-  const now = useClock(running);
-  if (!activity) return <ActivityIndicator />;
-
-  const seconds = Math.floor(activityTime(activity, now) / 1000);
+  if (!activity) return error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : <ActivityIndicator />;
+  const running = activity.startedAt !== null;
+  const seconds = Math.floor((activity.accumulated + (running ? Math.max(0, now - activity.startedAt!) : 0)) / 1000);
   const display = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map(value => String(value).padStart(2, '0')).join(':');
 
   return (
     <>
-      <Text accessibilityRole="header" style={styles.setupTitle}>Секундомер занятий</Text>
+      <Text accessibilityRole="header" style={styles.setupTitle}>Время занятий</Text>
       <Text style={styles.setupTitle}>{display}</Text>
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <Button label={running ? 'Остановить секундомер' : activity.accumulated ? 'Продолжить отсчёт' : 'Начать отсчёт'}
+      <Button label={running ? 'Остановить' : activity.accumulated ? 'Продолжить' : 'Начать отсчёт'}
         disabled={saving}
         onPress={() => {
           const stamp = Date.now();
-          void save(running
-            ? { accumulated: activityTime(activity, stamp), startedAt: null }
-            : { ...activity, startedAt: stamp });
+          void save(activity.startedAt === null
+            ? { ...activity, startedAt: stamp }
+            : { accumulated: activity.accumulated + Math.max(0, stamp - activity.startedAt), startedAt: null });
         }} />
       <Button label="Обнулить секундомер" secondary disabled={saving || running || !activity.accumulated}
-        onPress={() => void save(initialActivity)} />
+        onPress={() => void save({ accumulated: 0, startedAt: null })} />
     </>
   );
 }
 
-function FocusTimer({ storageKey }: { storageKey: string }) {
-  const { value: timer, saving, error, save } = useTimerStorage(storageKey, initialPomodoro, validPomodoro);
-  const [focus, setFocus] = useState<string>();
-  const [rest, setRest] = useState<string>();
-  const running = timer?.deadline != null;
-  const now = useClock(running);
-  if (!timer) return <ActivityIndicator />;
+function FocusTimer() {
+  const [phase, setPhase] = useState<'focus' | 'rest'>('focus');
+  const [remaining, setRemaining] = useState(25 * 60);
+  const [deadline, setDeadline] = useState<number>();
+  const duration = phase === 'focus' ? 25 * 60 : 5 * 60;
 
-  const { phase, remainingMs } = remainingInterval(timer, now);
-  const remaining = Math.ceil(remainingMs / 1000);
-  const focusMinutes = Number(focus ?? timer.focusMinutes);
-  const restMinutes = Number(rest ?? timer.restMinutes);
-  const validDurations = validMinutes(focusMinutes) && validMinutes(restMinutes);
-  const changed = focusMinutes !== timer.focusMinutes || restMinutes !== timer.restMinutes;
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const timer = setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemaining(seconds);
+      if (seconds === 0) {
+        setDeadline(undefined);
+        setPhase(phase === 'focus' ? 'rest' : 'focus');
+        setRemaining(phase === 'focus' ? 5 * 60 : 25 * 60);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [deadline, phase]);
 
   return (
     <>
-      <Text accessibilityRole="header" style={styles.setupTitle}>Pomodoro · {phase === 'focus' ? 'Учёба' : 'Отдых'}</Text>
+      <Text style={styles.setupTitle}>{phase === 'focus' ? 'Учёба' : 'Отдых'}</Text>
       <Text style={styles.setupTitle}>
         {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, '0')}
       </Text>
-      {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <Button label={running ? 'Пауза' : remainingMs < phaseDuration(timer) ? 'Продолжить' : 'Запустить'}
-        disabled={saving}
-        onPress={() => void save(togglePomodoro(timer, Date.now()))} />
-      <Button label="Сбросить интервал" secondary disabled={saving} onPress={() => {
-        const { phase: currentPhase } = remainingInterval(timer, Date.now());
-        void save({ ...timer, phase: currentPhase, remainingMs: phaseDuration(timer, currentPhase), deadline: null });
+      <Button label={deadline === undefined ? 'Запустить' : 'Пауза'} onPress={() => {
+        if (deadline === undefined) setDeadline(Date.now() + remaining * 1000);
+        else {
+          setRemaining(Math.max(1, Math.ceil((deadline - Date.now()) / 1000)));
+          setDeadline(undefined);
+        }
       }} />
-      {!running && <>
-        <Text style={styles.message}>Учёба, минут</Text>
-        <TextInput accessibilityLabel="Учёба, минут" style={styles.input}
-          keyboardType="number-pad" maxLength={3} value={focus ?? String(timer.focusMinutes)} onChangeText={setFocus} />
-        <Text style={styles.message}>Отдых, минут</Text>
-        <TextInput accessibilityLabel="Отдых, минут" style={styles.input}
-          keyboardType="number-pad" maxLength={3} value={rest ?? String(timer.restMinutes)} onChangeText={setRest} />
-        {!validDurations && <Text style={styles.error}>Укажи целое число от 1 до 120 минут.</Text>}
-        <Button label="Сохранить длительность и сбросить цикл" secondary
-          disabled={saving || !changed || !validDurations}
-          onPress={() => void save({
-            focusMinutes, restMinutes, phase: 'focus', remainingMs: focusMinutes * 60_000, deadline: null,
-          })} />
-      </>}
+      <Button label="Сбросить интервал" secondary onPress={() => {
+        setDeadline(undefined);
+        setRemaining(duration);
+      }} />
     </>
   );
 }
@@ -557,12 +496,12 @@ function MotionLab() {
   );
 }
 
-function Workspace({ kind, endpoint, initial, close, openChat }: {
+function Workspace({ kind, endpoint, initial, close, openModule }: {
   kind: WorkspaceKind; endpoint: string; initial?: Entry; close: () => void;
-  openChat: (record: ChatRecord) => void;
+  openModule: (module: ModuleId) => void;
 }) {
   const [entries, setEntries] = useState<Entry[] | null>(null);
-  const [sessions, setSessions] = useState<{ record: ChatRecord; session: Session | null }[]>([]);
+  const [sessions, setSessions] = useState<(Session | null)[]>([]);
   const [editing, setEditing] = useState<Entry | undefined>(initial);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
@@ -571,9 +510,10 @@ function Workspace({ kind, endpoint, initial, close, openChat }: {
 
   useEffect(() => {
     if (kind === 'progress') {
-      void readCabinet(endpoint).then(records => Promise.all(records.filter(record => record.module !== 'lecture')
-        .map(async record => ({ record, session: await readCachedSession<Session>(endpoint, record).catch(() => null) }))))
-        .then(setSessions).catch(() => setError('Не удалось загрузить прогресс.'));
+      void Promise.all(studyModules.map(async ([module]) => {
+        const history = await AsyncStorage.getItem(`chat-${await chatKey(endpoint, module)}-history`);
+        return history ? JSON.parse(history) as Session : null;
+      })).then(setSessions).catch(() => setError('Не удалось загрузить прогресс.'));
     } else if (kind !== 'timer' && kind !== 'lab') {
       void AsyncStorage.getItem(key).then(content => setEntries(content ? JSON.parse(content) as Entry[] : []))
         .catch(() => setError('Не удалось загрузить записи.'));
@@ -618,22 +558,22 @@ function Workspace({ kind, endpoint, initial, close, openChat }: {
         <Button label="‹ Назад" secondary onPress={close} disabled={saving} />
         <Text accessibilityRole="header" style={styles.setupTitle}>{workspaceTitles[kind]}</Text>
         {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-        {kind === 'timer' ? <><ActivityTimer storageKey={key} /><FocusTimer storageKey={`${key}:pomodoro`} /></> : kind === 'lab' ? <MotionLab /> : kind === 'progress' ? (sessions.length ? sessions.map(({ record, session }) => {
+        {kind === 'timer' ? <><ActivityTimer storageKey={key} /><FocusTimer /></> : kind === 'lab' ? <MotionLab /> : kind === 'progress' ? studyModules.map(([module, label], index) => {
+          const session = sessions[index];
           const progress = session?.progress;
           return (
-            <View key={record.id} style={styles.bubble}>
-              <Text accessibilityRole="header" style={styles.speaker}>{record.topic}</Text>
+            <View key={module} style={styles.bubble}>
+              <Text accessibilityRole="header" style={styles.speaker}>{label}</Text>
               <Text style={styles.message}>{session?.complete ? 'Завершено' : session ? 'В процессе' : 'Ещё не начато'}</Text>
               {progress?.steps.map(step => <Text key={step.label}>{step.done ? '✓' : '○'} {step.label}</Text>)}
               {progress && <Text>Практика {progress.practice_done} из {progress.practice_total}</Text>}
               {session?.understanding && <Text>Запрошено подсказок: {session.understanding.hints}</Text>}
               {!!session?.understanding?.difficulties.length && <Text>Затруднения: {session.understanding.difficulties.join(', ')}</Text>}
               {!!session?.solution && <Text selectable>Твой вывод: {session.solution}</Text>}
-              <Button label={session ? 'Открыть сессию' : 'Начать занятие'} secondary onPress={() => openChat(record)} />
+              <Button label={session ? 'Открыть сессию' : 'Начать занятие'} secondary onPress={() => openModule(module)} />
             </View>
           );
-        }) : <Text style={styles.message}>Здесь появится прогресс твоих учебных чатов.</Text>)
-          : entries === null ? <ActivityIndicator /> : editing ? (
+        }) : entries === null ? <ActivityIndicator /> : editing ? (
           <>
             <TextInput accessibilityLabel="Название" placeholder="Название" style={styles.input}
               value={editing.title} maxLength={120} onChangeText={title => setEditing({ ...editing, title })} />
@@ -665,139 +605,34 @@ function Workspace({ kind, endpoint, initial, close, openChat }: {
   );
 }
 
-function Cabinet({ endpoint, openChat, openWorkspace, changeServer }: {
-  endpoint: string; openChat: (record: ChatRecord) => void;
-  openWorkspace: (kind: WorkspaceKind) => void; changeServer: () => void;
-}) {
-  const [records, setRecords] = useState<ChatRecord[]>();
-  const [mode, setMode] = useState<'custom' | 'lecture'>();
-  const [topic, setTopic] = useState('');
-  const [category, setCategory] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  function load() {
-    setRecords(undefined);
-    setError('');
-    void readCabinet(endpoint).then(setRecords).catch(() => setError('Не удалось загрузить историю.'));
-  }
-
-  useEffect(load, [endpoint]);
-
-  function start(mode: 'custom' | 'lecture') {
-    setMode(mode);
-    setTopic('');
-    setCategory('');
-    setError('');
-  }
-
-  async function submit() {
-    if (!mode || !topic.trim() || saving) return;
-    setSaving(true);
-    setError('');
-    try {
-      openChat(await createChat(endpoint, {
-        topic: topic.trim().replace(/\s+/g, ' '),
-        category: category.trim().replace(/\s+/g, ' ') || 'Без категории',
-      }, mode));
-    } catch {
-      setError('Не удалось сохранить новый чат.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const groups = new Map<string, ChatRecord[]>();
-  for (const record of records ?? []) {
-    const key = record.category.toLowerCase();
-    const group = groups.get(key);
-    if (group) group.push(record);
-    else groups.set(key, [record]);
-  }
-
-  return (
-    <SafeAreaView style={styles.screen}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.history}>
-        {mode ? (
-          <>
-            <Button label="‹ Личный кабинет" secondary disabled={saving} onPress={() => { setMode(undefined); load(); }} />
-            <Text accessibilityRole="header" style={styles.setupTitle}>{mode === 'lecture' ? 'Подготовка к занятию' : 'Новый чат'}</Text>
-            <TextInput accessibilityLabel="Тема" placeholder="Введи свою тему" style={styles.input}
-              value={topic} onChangeText={setTopic} maxLength={120} editable={!saving} />
-            <TextInput accessibilityLabel="Категория" placeholder="Категория (необязательно)" style={styles.input}
-              value={category} onChangeText={setCategory} maxLength={60} editable={!saving} />
-            {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-            <Button label="Открыть чат" disabled={saving || !topic.trim()} onPress={() => void submit()} />
-          </>
-        ) : (
-          <>
-            <Text accessibilityRole="header" style={styles.setupTitle}>Личный кабинет</Text>
-            <Button label="Новый чат" onPress={() => start('custom')} />
-            <Text accessibilityRole="header" style={styles.setupTitle}>История чатов</Text>
-            {error ? (
-              <>
-                <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
-                <Button label="Обновить историю" secondary onPress={load} />
-              </>
-            ) : !records ? <ActivityIndicator /> : !records.length ? (
-              <Text style={styles.message}>Здесь появятся чаты по твоим темам.</Text>
-            ) : [...groups.values()].map(group => (
-              <View key={group[0].category.toLowerCase()} style={styles.category}>
-                <Text accessibilityRole="header" style={styles.speaker}>{group[0].category}</Text>
-                {group.map(record => <Button key={record.id} label={record.topic} secondary onPress={() => openChat(record)} />)}
-              </View>
-            ))}
-            <Text accessibilityRole="header" style={styles.setupTitle}>Инструменты</Text>
-            <Button label="Карта знаний и паспорт" secondary onPress={() => openWorkspace('progress')} />
-            <Button label="Календарь" secondary onPress={() => openWorkspace('calendar')} />
-            <Button label="Личный черновик" secondary onPress={() => openWorkspace('notes')} />
-            <Button label="Таймер занятий" secondary onPress={() => openWorkspace('timer')} />
-            <Button label="Лаборатория движения" secondary onPress={() => openWorkspace('lab')} />
-            <Button label="Подготовка к занятию" secondary onPress={() => start('lecture')} />
-            <Button label="Библиотека преподавателя" secondary onPress={() => openWorkspace('library')} />
-            <Button label="Адрес и код приглашения" secondary onPress={changeServer} />
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
-  );
-}
-
 export default function App() {
   const [workspace, setWorkspace] = useState<{ kind: WorkspaceKind; initial?: Entry }>();
   const [endpoint, setEndpoint] = useState(configuredEndpoint ?? '');
   const [loading, setLoading] = useState(true);
-  const [selectedChat, setSelectedChat] = useState<ChatRecord>();
-  const [editingConnection, setEditingConnection] = useState(false);
+  const [moduleId, setModuleId] = useState<ModuleId | null>(null);
   const [address, setAddress] = useState(configuredEndpoint ?? '');
   const [inviteCode, setInviteCode] = useState('');
-  const [inviteDraft, setInviteDraft] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    void AsyncStorage.getItem(endpointKey)
-      .then(async savedEndpoint => {
-        const savedAddress = savedEndpoint ?? configuredEndpoint;
+    void AsyncStorage.multiGet([endpointKey, moduleKey])
+      .then(async ([[, savedEndpoint], [, savedModule]]) => {
+        const savedAddress = configuredEndpoint ?? savedEndpoint;
         if (savedAddress) {
           const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, savedAddress);
           setInviteCode(await SecureStore.getItemAsync(`invite-${key}`) ?? '');
         }
-        if (savedEndpoint) setEndpoint(savedEndpoint);
+        if (!configuredEndpoint && savedEndpoint) setEndpoint(savedEndpoint);
+        if (savedModule === 'physics' || savedModule === 'binary-search' || savedModule === 'linear-equations' || savedModule === 'lecture' || savedModule === 'custom') setModuleId(savedModule);
       })
       .catch(() => setError('Не удалось восстановить настройки.'))
       .finally(() => setLoading(false));
   }, []);
 
-  function openChat(record: ChatRecord) {
+  function selectModule(value: ModuleId) {
     setWorkspace(undefined);
-    setSelectedChat(record);
-  }
-
-  function changeServer() {
-    setAddress(endpoint);
-    setInviteDraft(inviteCode);
-    setError('');
-    setEditingConnection(true);
+    setModuleId(value);
+    void AsyncStorage.setItem(moduleKey, value).catch(() => {});
   }
 
   async function connect() {
@@ -815,12 +650,9 @@ export default function App() {
     try {
       const value = url.toString().replace(/\/+$/, '');
       const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, value);
-      await SecureStore.setItemAsync(`invite-${key}`, inviteDraft.trim());
+      await SecureStore.setItemAsync(`invite-${key}`, inviteCode.trim());
       await AsyncStorage.setItem(endpointKey, value);
-      setInviteCode(inviteDraft.trim());
-      if (value !== endpoint) setSelectedChat(undefined);
       setEndpoint(value);
-      setEditingConnection(false);
     } catch {
       setError('Не удалось сохранить адрес сервера.');
     }
@@ -832,16 +664,34 @@ export default function App() {
         <SafeAreaView style={[styles.screen, styles.center]}>
           <ActivityIndicator accessibilityLabel="Загрузка настроек" />
         </SafeAreaView>
-      ) : endpoint && !editingConnection && workspace ? (
+      ) : endpoint && workspace ? (
         <Workspace key={workspace.kind} endpoint={endpoint} kind={workspace.kind} initial={workspace.initial}
-          close={() => setWorkspace(undefined)} openChat={openChat} />
-      ) : endpoint && !editingConnection && selectedChat ? (
-        <Chat key={`${endpoint}:${selectedChat.id}`} endpoint={endpoint} record={selectedChat} inviteCode={inviteCode.trim()}
+          close={() => setWorkspace(undefined)} openModule={selectModule} />
+      ) : endpoint && moduleId ? (
+        <Chat key={`${endpoint}:${moduleId}`} endpoint={endpoint} moduleId={moduleId} inviteCode={inviteCode.trim()}
           saveLesson={(title, body) => setWorkspace({ kind: 'library', initial: { id: randomUUID(), title, body } })}
-          showCabinet={() => setSelectedChat(undefined)} changeServer={changeServer} />
-      ) : endpoint && !editingConnection ? (
-        <Cabinet key={endpoint} endpoint={endpoint} openChat={openChat} changeServer={changeServer}
-          openWorkspace={kind => setWorkspace({ kind })} />
+          showModules={() => setModuleId(null)} changeServer={() => {
+          setAddress(endpoint);
+          setEndpoint('');
+        }} />
+      ) : endpoint ? (
+        <SafeAreaView style={styles.screen}>
+          <ScrollView contentContainerStyle={styles.history}>
+          <Text accessibilityRole="header" style={styles.setupTitle}>Ученику</Text>
+          <Button label="Своя задача" onPress={() => selectModule('custom')} />
+          <Button label="Математика · Линейные уравнения" onPress={() => selectModule('linear-equations')} />
+          <Button label="Бинарный поиск" onPress={() => selectModule('binary-search')} />
+          <Button label="Физика · Равномерное движение" secondary onPress={() => selectModule('physics')} />
+          <Button label="Карта знаний и паспорт" secondary onPress={() => setWorkspace({ kind: 'progress' })} />
+          <Button label="Календарь" secondary onPress={() => setWorkspace({ kind: 'calendar' })} />
+          <Button label="Личный черновик" secondary onPress={() => setWorkspace({ kind: 'notes' })} />
+          <Button label="Таймер занятий" secondary onPress={() => setWorkspace({ kind: 'timer' })} />
+          <Button label="Лаборатория движения" secondary onPress={() => setWorkspace({ kind: 'lab' })} />
+          <Text accessibilityRole="header" style={styles.setupTitle}>Учителю</Text>
+          <Button label="Подготовка к лекции" onPress={() => selectModule('lecture')} />
+          <Button label="Библиотека преподавателя" secondary onPress={() => setWorkspace({ kind: 'library' })} />
+          </ScrollView>
+        </SafeAreaView>
       ) : (
         <SafeAreaView style={styles.screen}>
           <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -856,7 +706,7 @@ export default function App() {
                     placeholderTextColor="#566766"
                     style={[styles.input, styles.address]}
                     value={address}
-                    onChangeText={(value) => { setAddress(value); setInviteDraft(''); }}
+                    onChangeText={(value) => { setAddress(value); setInviteCode(''); }}
                   />
                   <TextInput
                     accessibilityLabel="Код приглашения"
@@ -866,12 +716,11 @@ export default function App() {
                     placeholder="Код приглашения"
                     placeholderTextColor="#566766"
                     style={[styles.input, styles.address]}
-                    value={inviteDraft}
-                    onChangeText={setInviteDraft}
+                    value={inviteCode}
+                    onChangeText={setInviteCode}
                   />
                   {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
                   <Button label="Подключиться" onPress={() => void connect()} disabled={!address.trim()} />
-                  {endpoint && <Button label="Отмена" secondary onPress={() => setEditingConnection(false)} />}
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>
@@ -893,7 +742,6 @@ const styles = StyleSheet.create({
   setupTitle: { color: '#173933', fontSize: 23, fontWeight: '700' },
   address: { width: '100%', maxWidth: 480, backgroundColor: '#FFFFFF' },
   history: { padding: 16, gap: 12 },
-  category: { gap: 8 },
   bubble: { alignSelf: 'flex-start', maxWidth: '94%', borderRadius: 16, padding: 13, backgroundColor: '#FFFFFF' },
   student: { alignSelf: 'flex-end', backgroundColor: '#DEEEE2' },
   speaker: { color: '#30564D', fontSize: 13, fontWeight: '700', marginBottom: 4 },
