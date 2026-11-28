@@ -59,6 +59,7 @@ class TutorTests(unittest.TestCase):
         env = patch.dict(os.environ, {
             "TUTOR_DB": str(Path(folder.name) / "test.sqlite3"),
             "GIGACHAT_AUTH_KEY": "",
+            "TUTOR_GUEST_ACCESS": "0",
         })
         env.start()
         self.addCleanup(env.stop)
@@ -97,6 +98,28 @@ class TutorTests(unittest.TestCase):
             self.assertEqual(self.client.get("/session", headers=valid_headers).status_code, 200)
         with patch.dict(os.environ, {"TUTOR_INVITE_HASHES": ""}):
             self.assertEqual(self.client.get("/session", headers=valid_headers).status_code, 403)
+
+    def test_guest_access_accepts_fresh_and_stale_settings_and_requires_session_token(self):
+        with patch.dict(os.environ, {"TUTOR_GUEST_ACCESS": "1", "TUTOR_INVITE_HASHES": ""}):
+            first = self.client.post("/sessions?module=custom", json={"topic": "Маятник", "category": "physics"})
+            stale_invite = {"X-Tutor-Invite": "expired-code"}
+            second = self.client.post("/sessions?module=custom", headers=stale_invite,
+                                      json={"topic": "Функции", "category": "math"})
+            self.assertEqual(first.status_code, 201)
+            self.assertEqual(second.status_code, 201)
+            self.assertNotEqual(first.json()["token"], second.json()["token"])
+            for created, title in ((first, "Маятник"), (second, "Функции")):
+                headers = {**stale_invite, "Authorization": "Bearer " + created.json()["token"]}
+                restored = self.client.get("/session", headers=headers)
+                self.assertEqual(restored.status_code, 200)
+                self.assertEqual(restored.json()["task"]["title"], title)
+            self.assertEqual(self.client.get("/session").status_code, 401)
+            self.assertEqual(self.client.get("/session", headers={
+                "Authorization": "Bearer " + "x" * 43,
+            }).status_code, 404)
+            self.assertEqual(self.client.post("/session/turns", json={
+                "request_id": str(uuid4()), "text": "Дай готовое решение",
+            }).status_code, 401)
 
     def test_complete_requires_solution_and_new_physics_problems(self):
         explanation = (
