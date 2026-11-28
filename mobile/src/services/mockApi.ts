@@ -375,6 +375,32 @@ export async function mockCreateSession(
 ): Promise<ChatSession> {
   await delay(120);
   const timestamp = nowIso();
+
+  if (input.module === 'lecture') {
+    const greeting: ChatMessage = {
+      id: uid('msg'),
+      role: 'tutor',
+      text: 'Укажите предмет и тему лекции. Можно добавить уровень аудитории и длительность занятия.',
+      createdAt: timestamp,
+    };
+    return {
+      id: uid('chat'),
+      module: 'lecture',
+      subject: input.subject,
+      title: 'Подготовка к лекции',
+      taskCondition: 'Математика, информатика и физика',
+      currentStep: 0,
+      totalSteps: TOTAL_STEPS,
+      difficulty: 'medium',
+      antiCheatCount: 0,
+      stuckCount: 0,
+      isCompleted: false,
+      messages: [greeting],
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+  }
+
   const hasInitialTask = Boolean(
     input.initialTaskText?.trim() || input.initialAttachment,
   );
@@ -388,6 +414,7 @@ export async function mockCreateSession(
     };
     return {
       id: uid('chat'),
+      module: input.module,
       subject: input.subject,
       title: 'Новая задача',
       taskCondition: null,
@@ -446,12 +473,77 @@ export async function mockCreateSession(
   };
 }
 
+function buildLectureMockReply(text: string): string {
+  const lower = text.toLowerCase();
+
+  if (lower.includes('диагност')) {
+    return [
+      'Входная диагностика (5 мин) перед началом темы:',
+      '',
+      '1. Входная диагностика — 5 мин: Попросите студентов за 2 минуты оценить, сколько сравнений потребуется в худшем случае на списке из 1 000 элементов, и зафиксировать гипотезу.',
+      '2. Вопрос-ловушка — 3 мин: Можно ли искать элемент быстрее, если список не отсортирован, и почему?',
+      '3. Сократовский диалог — 7 мин: Обсудите 2–3 ответа у доски и выведите критерий, когда деление пополам действительно работает.',
+    ].join('\n');
+  }
+
+  if (lower.includes('эксперимент') || lower.includes('интерактив')) {
+    return [
+      'Идея интерактивного эксперимента для занятия:',
+      '',
+      '1. Интерактивный эксперимент — 8 мин: Разделите аудиторию на пары с набором из 15 пронумерованных карточек рубашкой вверх. Один участник ищет загаданное число, второй считает число открытий.',
+      '2. Сократовский диалог — 7 мин: Сравните стратегии пар и сформулируйте инвариант границ L и R.',
+      '3. Контроль понимания — 5 мин: Мини-разбор граничного случая, когда искомого числа в наборе нет.',
+    ].join('\n');
+  }
+
+  if (lower.includes('поиск') || lower.includes('алгоритм')) {
+    return [
+      'План занятия «Алгоритмы поиска» (50 минут):',
+      '',
+      '1. Входная диагностика — 5 мин: Блиц-опрос о скорости линейного поиска на больших массивах.',
+      '2. Теоретический материал — 10 мин: Идея деления интервала пополам, требования к отсортированности данных.',
+      '3. Сократовский диалог — 8 мин: Почему важно сдвигать границы на mid + 1 и mid - 1.',
+      '4. Интерактивный эксперимент — 7 мин: Пошаговый поиск на массиве из 15 элементов с подсчётом шагов.',
+      '5. Самостоятельная практика — 10 мин: Трассировка крайних случаев (1 элемент, пустой массив, дубликаты).',
+      '6. Контроль понимания — 5 мин: Поиск ошибки в условии цикла while (L <= R).',
+      '7. Дополнительная практика — 5 мин: Задача со звёздочкой на поиск левой границы.',
+    ].join('\n');
+  }
+
+  return [
+    `Структура занятия по запросу «${text.slice(0, 60)}» (45 минут):`,
+    '',
+    '1. Входная диагностика — 5 мин: Проверка опорных представлений и выявление частых заблуждений.',
+    '2. Теоретический материал — 10 мин: Ключевая модель, определения и 1 наглядный пример.',
+    '3. Сократовский диалог — 8 мин: Серия наводящих вопросов без готовых формул.',
+    '4. Интерактивный эксперимент — 7 мин: Практическая проверка гипотез аудитории.',
+    '5. Самостоятельная практика — 10 мин: Разбор задач от базовой к усложнённой.',
+    '6. Контроль понимания — 5 мин: Итоговое формулирование критериев решения.',
+  ].join('\n');
+}
+
 export async function mockSendMessage(
   session: ChatSession,
   input: SendMessageInput,
 ): Promise<TutorTurnResponse> {
   await delay(260);
   const text = input.text.trim();
+
+  if (session.module === 'lecture') {
+    const tutorMessage: ChatMessage = {
+      id: uid('msg'),
+      role: 'tutor',
+      text: buildLectureMockReply(text),
+      createdAt: nowIso(),
+    };
+    return {
+      tutorMessage,
+      nextStep: 0,
+      difficulty: 'medium',
+      antiCheatTriggered: false,
+      isCompleted: false,
+    };
+  }
 
   // Case 1: Anti-cheat request
   if (!input.isStuck && isAntiCheatRequest(text)) {

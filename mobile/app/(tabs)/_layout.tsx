@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRole } from '../../src/context/RoleContext';
 import { colors } from '../../src/theme/tokens';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -32,6 +33,11 @@ function TabIcon({
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 10);
+  const { role, isRoleLoaded } = useRole();
+
+  if (isRoleLoaded && role === 'teacher') {
+    return <Redirect href="/teacher" />;
+  }
 
   return (
     <Tabs
