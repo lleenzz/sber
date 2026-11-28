@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
+from . import binary_search
 from .student_reply import student_reply
 from .assessment import Assessment, assess
 from .custom_tutor import transfer_question, update_custom_progress
@@ -294,6 +295,11 @@ def reply_to_turn(state: dict, turn: Turn, message: str) -> dict:
 
 
 def modular_reply(state: dict, turn: Turn, message: str) -> dict:
+    if state["module"] == "binary-search" and binary_search.first_index_is_wrong(message):
+        return tutor_message(
+            "Проверь первый шаг на исходном диапазоне от 0 до 6. "
+            "Какой индекс делит его на две части с одинаковым числом позиций?"
+        )
     if state.get("awaiting_task"):
         if turn.simpler:
             raise HTTPException(422, "Сначала введи или прикрепи условие задачи.")
@@ -303,7 +309,7 @@ def modular_reply(state: dict, turn: Turn, message: str) -> dict:
     state["last_student_message"] = message
     try:
         if state["needs_diagnostic"]:
-            reply = start_diagnostic(state, model=turn.model)
+            reply = start_diagnostic(state, model=turn.model, simpler=turn.simpler)
         else:
             reply = continue_dialogue(state, model=turn.model, simpler=turn.simpler)
     except TutorServiceError as error:

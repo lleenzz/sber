@@ -13,6 +13,35 @@ import type {
 } from '../types/chat';
 
 const TOTAL_STEPS = 4;
+const HELP_REQUEST = /^(?:я в тупике|не знаю|не понимаю|не получается|запутал(?:ся|ась)|(?:дай |только )?(?:подсказку|нам[её]к)|(?:дай )?вопрос попроще|упрости вопрос|помоги)(?:\s*,\s*пожалуйста)?[.!?]*$/i;
+
+function getDemoHint(session: ChatSession): string {
+  let previousRequests = 0;
+  for (const message of [...session.messages].reverse()) {
+    if (message.role !== 'user') continue;
+    if (!message.isStuckRequest && !HELP_REQUEST.test(message.text.trim())) break;
+    previousRequests += 1;
+  }
+
+  const step = session.currentStep;
+  const hints = step === 0
+    ? [
+        'Пришли условие задачи. Можно начать с той строки, где сказано, что нужно найти.',
+        'Если сложно перепечатать условие, пришли фото или назови тему и выпиши одно данное из задачи.',
+        'Скопируй одну строку из условия, которая вызывает затруднение.',
+      ]
+    : [
+        getPromptForStep(session.subject, step, 'easy'),
+        [
+          'Найди в условии одну данную величину или ограничение. Что оно говорит об искомом?',
+          'Возьми один простой случай из условия. Какой первый шаг можно проверить на нём?',
+          'Посмотри на последнюю строку своего решения. Какую одну операцию ты можешь проверить?',
+          'Проверь ответ на одном допустимом примере. Что получилось при подстановке в исходное условие?',
+        ][step - 1],
+        'Запиши одну вещь, в которой ты уже уверен на этом шаге. Где именно перестаёт получаться?',
+      ];
+  return hints[Math.min(previousRequests, hints.length - 1)];
+}
 
 const ANTI_CHEAT_PATTERNS = [
   'дай ответ',
@@ -570,19 +599,15 @@ export async function mockSendMessage(
   }
 
   // Case 2: User is stuck ("Я в тупике")
-  if (input.isStuck) {
-    const stepForHint = session.currentStep === 0 ? 0 : session.currentStep;
+  if (input.isStuck || (!input.attachment && HELP_REQUEST.test(text))) {
     const tutorMessage: ChatMessage = {
       id: uid('msg'),
       role: 'tutor',
-      text:
-        stepForHint === 0
-          ? 'Ничего страшного! Просто напиши своими словами, о чём задача, или прикрепи её фото — дальше я разберу её на маленькие понятные шаги.'
-          : getPromptForStep(session.subject, stepForHint, 'easy'),
+      text: getDemoHint(session),
       createdAt: nowIso(),
       widget:
-        stepForHint > 0
-          ? getWidgetForStep(session.subject, stepForHint)
+        session.currentStep > 0
+          ? getWidgetForStep(session.subject, session.currentStep)
           : undefined,
     };
     return {

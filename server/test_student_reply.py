@@ -14,7 +14,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from .main import app
 from .student_intent import SOLUTION_REFUSAL
-from .tutor_orchestrator import NEW_SESSION, TutorServiceError
+from .tutor_orchestrator import DIALOGUE_RETRY, NEW_SESSION, InvalidModelOutput, TutorServiceError
 
 
 PLAN = [{
@@ -158,10 +158,13 @@ class ModularTutorTests(unittest.TestCase):
         unsafe = {**TUTOR, "student_message": "Ответ 200 метров."}
         block = {"decision": "regenerate", "regeneration_guidance": "Задай вопрос об единицах."}
         with patch("server.tutor_orchestrator.call_json", side_effect=[evaluation, unsafe, block, TUTOR, ALLOW]) as provider:
-            response = self.turn(headers, "Я пока выписал условие")
+            with patch.dict(os.environ, {"GIGACHAT_TUTOR_MODEL": "GigaChat-3-Ultra"}):
+                response = self.turn(headers, "Я пока выписал условие", model="GigaChat-2")
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual([call.args[0] for call in provider.call_args_list],
                              ["evaluation", "tutor", "guardrail", "tutor", "guardrail"])
+            self.assertEqual(provider.call_args_list[0].kwargs["model"], "GigaChat-3-Ultra")
+            self.assertEqual(provider.call_args_list[1].kwargs["model"], "GigaChat-2")
             self.assertEqual(response.json()["visible_progress"], 0)
             self.assertFalse(response.json()["complete"])
             self.assertNotIn("200 метров", response.text)
@@ -177,6 +180,116 @@ class ModularTutorTests(unittest.TestCase):
             done = self.turn(headers, reasoning).json()
             self.assertTrue(done["complete"])
             self.assertEqual(done["visible_progress"], 100)
+
+    def test_repeated_help_changes_the_action_and_resets_after_progress(self):
+        headers = self.create("physics")
+        with patch("server.tutor_orchestrator.call_json", side_effect=[DIAGNOSTIC, ALLOW]):
+            self.assertEqual(self.turn(headers, "Как начать?").status_code, 200)
+        first_hint = {**TUTOR, "student_message": "В каких единицах указана скорость в условии?"}
+        second_hint = {**TUTOR, "student_message": "Какую единицу времени видишь в знаменателе км/ч?"}
+        third_hint = {**TUTOR, "student_message": "Что измеряет знаменатель в похожей записи «шагов в минуту»?"}
+        repeated = {**first_hint, "student_message": "Посмотри ещё раз. " + first_hint["student_message"]}
+
+        with patch("server.tutor_orchestrator.call_json", side_effect=[
+            first_hint, ALLOW, repeated, second_hint, ALLOW, third_hint, ALLOW,
+        ]) as provider:
+            for hint, turn in (
+                (first_hint, self.turn(headers, simpler=True)),
+                (second_hint, self.turn(headers, "Не понимаю")),
+                (third_hint, self.turn(headers, "Дай подсказку.")),
+            ):
+                self.assertEqual(turn.status_code, 200, turn.text)
+                self.assertEqual(turn.json()["messages"][-1]["text"], hint["student_message"])
+                self.assertEqual(turn.json()["visible_progress"], 0)
+            payloads = [call.args[1] for call in provider.call_args_list if call.args[0] == "tutor"]
+            self.assertEqual(len(payloads), 4)
+            self.assertEqual(len({payload["evaluation_result"]["hint_focus"] for payload in payloads}), 3)
+            self.assertIn("уже задавался", payloads[2]["guardrail_guidance"])
+            first_focus = payloads[0]["evaluation_result"]["hint_focus"]
+
+        reply = {**TUTOR, "student_message": "Как проверить согласованность единиц?"}
+        with patch("server.tutor_orchestrator.call_json", side_effect=[
+            {"answer_status": "correct"}, reply, ALLOW,
+            {**TUTOR, "student_message": "В какой единице записано время движения?"}, ALLOW,
+        ]) as provider:
+            self.assertEqual(self.turn(headers, "В знаменателе указан час, это единица времени.").status_code, 200)
+            self.assertEqual(self.turn(headers, simpler=True).status_code, 200)
+            self.assertEqual(provider.call_args_list[3].args[1]["evaluation_result"]["hint_focus"], first_focus)
+
+    def test_unusable_model_turn_returns_retry_without_adding_a_question(self):
+        headers = self.create("physics")
+        with patch("server.tutor_orchestrator.call_json", side_effect=[DIAGNOSTIC, ALLOW]):
+            self.assertEqual(self.turn(headers, "Как начать?").status_code, 200)
+        before = self.client.get("/session", headers=headers).json()
+        duplicate = {**TUTOR, "student_message": DIAGNOSTIC["student_message"]}
+        with patch("server.tutor_orchestrator.call_json", side_effect=[duplicate, duplicate]):
+            response = self.turn(headers, simpler=True)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], DIALOGUE_RETRY)
+        with patch("server.tutor_orchestrator.call_json", side_effect=InvalidModelOutput("bad JSON")):
+            self.assertEqual(self.turn(headers, "Мой ответ").status_code, 503)
+        self.assertEqual(self.client.get("/session", headers=headers).json(), before)
+
+    def test_diagnostic_can_help_while_the_plan_is_pending(self):
+        headers = self.create("physics")
+        pending = {**DIAGNOSTIC, "diagnostic_status": "in_progress", "stage_plan": None}
+        follow_up = {**pending, "student_message": "Какая единица указана рядом со скоростью?"}
+        ready = {**DIAGNOSTIC, "student_message": "Как сопоставишь единицы скорости и времени?"}
+        with patch("server.tutor_orchestrator.call_json", side_effect=[
+            pending, ALLOW, follow_up, ALLOW, ready, ALLOW,
+        ]) as provider:
+            for question, options in (
+                (pending, {"simpler": True}),
+                (follow_up, {"text": "Не знаю"}),
+                (ready, {"text": "Скорость указана в км/ч, время дано в секундах."}),
+            ):
+                response = self.turn(headers, **options)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["messages"][-1]["text"], question["student_message"])
+            first = provider.call_args_list[0].args[1]
+            second = provider.call_args_list[2].args[1]
+            self.assertNotEqual(first["hint_focus"], second["hint_focus"])
+            self.assertEqual(first["student_input"], "")
+            self.assertEqual(second["student_input"], "")
+
+    def test_binary_search_does_not_credit_the_result_as_the_first_probe(self):
+        headers = self.create("binary-search")
+        with patch("server.tutor_orchestrator.call_json") as provider:
+            wrong = self.turn(headers, "Мне кажется, первый индекс — 4, там как раз 16.")
+            self.assertEqual(wrong.status_code, 200, wrong.text)
+            self.assertEqual(wrong.json()["visible_progress"], 0)
+            self.assertFalse(wrong.json()["complete"])
+            self.assertIn("диапазоне от 0 до 6", wrong.json()["messages"][-1]["text"])
+            provider.assert_not_called()
+
+        with patch("server.tutor_orchestrator.call_json", side_effect=[DIAGNOSTIC, ALLOW]):
+            self.assertEqual(self.turn(headers, "Первый индекс — 3, это середина.").status_code, 200)
+        with patch("server.tutor_orchestrator.call_json", side_effect=[
+            {"answer_status": "correct"}, TUTOR, ALLOW,
+        ]) as provider:
+            self.assertEqual(self.turn(headers, "Проверяю сначала 3, потом 5, потом 4.").status_code, 200)
+            self.assertEqual(provider.call_args_list[0].args[1]["verification_results"], {
+                "expected_checked_indices": [3, 5, 4], "expected_result_index": 4,
+            })
+
+    def test_final_evaluation_can_credit_an_earlier_student_explanation(self):
+        headers = self.create("physics")
+        earlier = "Выбираю часы, потому что скорость измерена в километрах за час."
+        with patch("server.tutor_orchestrator.call_json", side_effect=[DIAGNOSTIC, ALLOW]):
+            self.assertEqual(self.turn(headers, earlier).status_code, 200)
+        ready = {
+            "answer_status": "correct", "completion": {"status": "ready"},
+            "stage_updates": [
+                {"stage_id": "units", "status": "completed", "mastery_percent": 100, "evidence": earlier},
+            ],
+        }
+        summary = {"summary_status": "ready", "student_message": "Ты объяснил выбор единиц."}
+        with patch("server.tutor_orchestrator.call_json", side_effect=[ready, summary, ALLOW]) as provider:
+            response = self.turn(headers, "Так я получаю 12 км.")
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["visible_progress"], 100)
+            self.assertTrue(response.json()["complete"])
+            self.assertEqual(provider.call_args_list[0].args[1]["required_stages_below_100"], ["units"])
 
     def test_graph_and_code_are_checked_as_visible_content(self):
         headers = self.create()
