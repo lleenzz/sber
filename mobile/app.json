@@ -3,7 +3,11 @@
     "name": "эврика.",
     "slug": "physics-tutor",
     "scheme": "evrika",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "userInterfaceStyle": "light",
     "backgroundColor": "#F6F7F2",
     "ios": {
@@ -11,11 +15,16 @@
     },
     "android": {
       "package": "org.physics.tutor",
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "versionCode": 2
     },
     "web": {
       "bundler": "metro"
     },
-    "plugins": ["expo-router", "expo-secure-store"]
+    "plugins": [
+      "expo-secure-store",
+      "./plugins/withAndroidProjectName"
+    ],
+    "version": "1.0.1"
   }
 }

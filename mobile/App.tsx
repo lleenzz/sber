@@ -26,6 +26,11 @@ type Turn = { request_id: string; text: string; simpler: boolean };
 type LocalState = { draft: string; pending: Turn | null; session?: Session };
 type ModuleId = 'physics' | 'binary-search' | 'linear-equations' | 'lecture' | 'custom';
 
+const sessionStorageApi = Platform.OS === 'web' ? {
+  getItemAsync: async (key: string) => window.sessionStorage.getItem(key),
+  setItemAsync: async (key: string, value: string) => window.sessionStorage.setItem(key, value),
+} : SecureStore;
+
 const configuredEndpoint = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
 const endpointKey = 'physics-api-url';
 const moduleKey = 'tutor-selected-module';
@@ -146,7 +151,7 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
         session: history ? JSON.parse(history) as Session : undefined,
       };
       setLocal(localRef.current);
-      const token = await SecureStore.getItemAsync(`session-${key}`);
+      const token = await sessionStorageApi.getItemAsync(`session-${key}`);
       if (token) {
         tokenRef.current = token;
         if (localRef.current.session) setSession(localRef.current.session);
@@ -163,7 +168,7 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
         }
       }
       const created = await request<{ token: string; session: Session }>(endpoint, `/sessions?module=${moduleId}`, undefined, undefined, inviteCode);
-      await SecureStore.setItemAsync(`session-${key}`, created.token);
+      await sessionStorageApi.setItemAsync(`session-${key}`, created.token);
       tokenRef.current = created.token;
       await receive(created.session);
     } catch (failure) {
@@ -194,7 +199,7 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
       const created = await request<{ token: string; session: Session }>(
         endpoint, `/sessions?module=${moduleId}`, undefined, undefined, inviteCode,
       );
-      await SecureStore.setItemAsync(storageKey.current.replace(/^chat-/, 'session-'), created.token);
+      await sessionStorageApi.setItemAsync(storageKey.current.replace(/^chat-/, 'session-'), created.token);
       tokenRef.current = created.token;
       await save({ draft: '', pending: null });
       await receive(created.session);
@@ -228,7 +233,9 @@ function Chat({ endpoint, moduleId, inviteCode, showModules, changeServer, saveL
         setError('Проверь код приглашения.');
         return;
       }
-      setError('Не удалось подтвердить отправку. Можно повторить попытку.');
+      setError(failure instanceof ApiError && failure.status === 503
+        ? 'Тьютор временно недоступен. Повтори отправку.'
+        : 'Не удалось подтвердить отправку. Можно повторить попытку.');
     } finally {
       sending.current = false;
       setBusy(false);
@@ -607,7 +614,7 @@ function Workspace({ kind, endpoint, initial, close, openModule }: {
 
 export default function App() {
   const [workspace, setWorkspace] = useState<{ kind: WorkspaceKind; initial?: Entry }>();
-  const [endpoint, setEndpoint] = useState(configuredEndpoint ?? '');
+  const [endpoint, setEndpoint] = useState('');
   const [loading, setLoading] = useState(true);
   const [moduleId, setModuleId] = useState<ModuleId | null>(null);
   const [address, setAddress] = useState(configuredEndpoint ?? '');
@@ -617,12 +624,13 @@ export default function App() {
   useEffect(() => {
     void AsyncStorage.multiGet([endpointKey, moduleKey])
       .then(async ([[, savedEndpoint], [, savedModule]]) => {
-        const savedAddress = configuredEndpoint ?? savedEndpoint;
+        const savedAddress = savedEndpoint;
         if (savedAddress) {
           const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, savedAddress);
-          setInviteCode(await SecureStore.getItemAsync(`invite-${key}`) ?? '');
+          setInviteCode(await sessionStorageApi.getItemAsync(`invite-${key}`) ?? '');
+          setAddress(savedAddress);
+          setEndpoint(savedAddress);
         }
-        if (!configuredEndpoint && savedEndpoint) setEndpoint(savedEndpoint);
         if (savedModule === 'physics' || savedModule === 'binary-search' || savedModule === 'linear-equations' || savedModule === 'lecture' || savedModule === 'custom') setModuleId(savedModule);
       })
       .catch(() => setError('Не удалось восстановить настройки.'))
@@ -650,7 +658,7 @@ export default function App() {
     try {
       const value = url.toString().replace(/\/+$/, '');
       const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, value);
-      await SecureStore.setItemAsync(`invite-${key}`, inviteCode.trim());
+      await sessionStorageApi.setItemAsync(`invite-${key}`, inviteCode.trim());
       await AsyncStorage.setItem(endpointKey, value);
       setEndpoint(value);
     } catch {

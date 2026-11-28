@@ -8,10 +8,12 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, model_validator
 
+from .student_reply import student_reply
 from .assessment import Assessment, assess
-from .custom_tutor import custom_turn
+from .custom_tutor import transfer_question, update_custom_progress
 from .lecture import INTRO as LECTURE_INTRO, TASK as LECTURE_TASK, prepare_lecture
 from .modules import MODULES
 from .dialogue import advance, current_step
@@ -43,6 +45,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Сократовский тутор", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class Turn(BaseModel):
@@ -167,13 +175,15 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
 
             message = "Я в тупике" if turn.simpler else turn.text
             if state.get("module") == "custom":
-                reply = custom_turn(state, turn.text, turn.simpler)
+                exercise = update_custom_progress(state, turn.text, turn.simpler)
+                reply = exercise or student_reply(state, message, exercise=transfer_question(state))
             elif state.get("module") == "lecture":
                 if turn.simpler:
                     raise HTTPException(422, "Для подготовки к лекции введи запрос")
                 reply = prepare_lecture(turn.text, state["messages"][-12:])
             else:
                 step = current_step(state)
+                practice_index = state["practice_index"]
                 assessment = Assessment()
                 if not turn.simpler and (
                     step != "practice" or MODULES[state.get("module", "physics")].check_practice(
@@ -184,7 +194,18 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
                         turn.text, state["task"], step, state["messages"][-12:],
                         list(state["mastered"]), state.get("module", "physics"),
                     )
-                reply = advance(state, turn.text, turn.simpler, assessment)
+                if assessment is not None:
+                    advance(state, turn.text, turn.simpler, assessment)
+                module = MODULES[state.get("module", "physics")]
+                next_step = current_step(state)
+                objective = module.STEP_LABELS.get(next_step, next_step)
+                exercise = None
+                if next_step == "practice" and not state["complete"]:
+                    exercise = module.practice_question(state["practice_index"])
+                reply = student_reply(
+                    state, message, objective=objective, exercise=exercise,
+                    new_exercise=exercise is not None and (step != "practice" or practice_index != state["practice_index"]),
+                )
             state["messages"].extend([
                 {"role": "student", "text": message, "request_id": turn.request_id},
                 {"role": "tutor", "text": reply},

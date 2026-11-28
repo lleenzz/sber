@@ -60,11 +60,11 @@ class GigaChat:
             return self._token
 
     def complete(
-        self, key: str, messages: list[dict], schema: dict | None = None, *, max_tokens: int = 900,
+        self, key: str, messages: list[dict], schema: dict | None = None, *, max_tokens: int = 900, model: str | None = None,
     ) -> str:
         scope = os.getenv("GIGACHAT_SCOPE") or "GIGACHAT_API_PERS"
         payload = {
-            "model": os.getenv("GIGACHAT_MODEL") or "GigaChat-2",
+            "model": model or os.getenv("GIGACHAT_MODEL") or "GigaChat-2",
             "messages": messages,
             "temperature": 0.1,
             "max_tokens": max_tokens,

@@ -8,6 +8,7 @@ services:
       GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:?Set GIGACHAT_AUTH_KEY}
       GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
       GIGACHAT_MODEL: ${GIGACHAT_MODEL:-GigaChat-2}
+      GIGACHAT_TUTOR_MODEL: ${GIGACHAT_TUTOR_MODEL:-GigaChat-3-Ultra}
       TUTOR_INVITE_HASHES: ${TUTOR_INVITE_HASHES:?Set SHA-256 hashes of the demo invitation codes}
       GIGACHAT_CA_BUNDLE: /run/tutor/gigachat.pem
     volumes:
