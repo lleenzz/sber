@@ -3,9 +3,10 @@
 import json
 import re
 
+VALUES = (2, 5, 8, 12, 16, 23, 38)
 TASK = {
     "title": "Бинарный поиск",
-    "description": "Отсортированный массив [2, 5, 8, 12, 16, 23, 38]. Индексы начинаются с 0.",
+    "description": f"Отсортированный массив {list(VALUES)}. Индексы начинаются с 0.",
     "goal": "Найди число 16 и объясни ход поиска.",
     "target": 16,
 }
@@ -67,6 +68,11 @@ PRACTICE = (
 )
 PRACTICE_HINTS = tuple("Какой диапазон остаётся перед каждым сравнением?" for _ in PRACTICE)
 REPLY = re.compile(r"\s*(\[[0-9,\s]*\])\s*;\s*([0-9]{1,3}|-1|нет)\s*[.!]?\s*", re.IGNORECASE)
+FIRST_INDEX = re.compile(
+    r"\b(?:первый индекс|первым проверяю индекс|индекс первой середины)\s*"
+    r"(?:[=:—–-]\s*)?(-?\d{1,4})\b",
+    re.IGNORECASE,
+)
 DIFFICULTIES = {
     "wrong_half": ("Какие элементы останутся после твоего шага?", SKILLS["direction"][2]),
     "unchanged_bounds": ("Какие позиции изменятся после твоего шага?", SKILLS["bounds"][2]),
@@ -90,6 +96,12 @@ def trace(values, target):
         else:
             right = middle - 1
     return checked, -1
+
+
+def first_index_is_wrong(text):
+    claim = FIRST_INDEX.search(text)
+    checked, _ = trace(VALUES, TASK["target"])
+    return claim is not None and int(claim[1]) != checked[0]
 
 
 PRACTICE_EXTRA_HINTS = (

@@ -11,6 +11,7 @@ from typing import Any, Callable, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import binary_search
 from .gigachat import TutorModel, gigachat
 from .materials import material_context
 from .prompt_library import prompt_sections
@@ -94,7 +95,21 @@ def recalculate_progress(state: dict) -> None:
 MASTERY_LEVELS = {0, 25, 50, 75, 100}
 NEW_SESSION = "Для новой задачи открой отдельный чат. В этом чате сохраним текущую тему и прогресс."
 REFUSAL = {"role": "tutor", "text": SOLUTION_REFUSAL, "anti_cheat_triggered": True}
-HELP_REQUEST = re.compile(r"^\s*(?:я в тупике|не знаю|не понимаю|(?:дай |только )?(?:подсказку|нам[её]к)|упрости вопрос)\b", re.I)
+HELP_REQUEST = re.compile(
+    r"(?:я в тупике|не знаю|не понимаю|не получается|запутал(?:ся|ась)|"
+    r"(?:дай |только )?(?:подсказку|нам[её]к)|(?:дай )?вопрос попроще|упрости вопрос|помоги)"
+    r"(?:\s*,\s*пожалуйста)?[.!?]*",
+    re.I,
+)
+HINT_FOCUS = (
+    "Выдели один конкретный факт из условия или рассуждения ученика. Попроси выполнить с ним "
+    "одно действие, которого ещё не было в вопросах тьютора. Если ученик ошибся, направь это действие на проверку ошибки.",
+    "Дай новую опору: выдели конкретную величину, фрагмент или ограничение из условия "
+    "и спроси только о его роли на текущем шаге.",
+    "Смени подход: предложи нейтральный упрощённый аналог, пустую схему или проверку одного "
+    "частного случая. Попроси сделать ровно одно действие, доступное с уже подтверждёнными знаниями.",
+)
+DIALOGUE_RETRY = "Не удалось подготовить следующую подсказку. Повтори отправку сообщения."
 VISUAL_REQUEST = re.compile(r"^\s*(?:построй|нарисуй|визуализируй|отобрази|покажи)\s+(?:график|схему|таблицу|мой код|фрагмент кода)\b", re.I)
 MATH_EXPRESSION = re.compile(r"(?:[0-9.x+*/^()\-]|sin|cos|tan|sqrt|abs|ln|log|exp|pi|e)+", re.I)
 NUMBER = re.compile(r"(?<![\w.])[-+]?\d+(?:[.,]\d+)?")
@@ -250,15 +265,25 @@ def call_json(module: str, payload: dict[str, Any], *, model: str | None = None)
         if module in {"diagnostic", "tutor"}:
             policy += ("\nЕсли ученик просит дать готовое решение, явно откажись и предложи "
                        "один наводящий вопрос. Начни student_message словами «Готовое решение я не дам»."
-                       "\nОбращайся к ученику на «ты» от лица тьютора. Не включай готовый шаг в вопрос.")
+                       "\nВ выходном student_message напиши новый вопрос от лица тьютора, обращаясь к ученику на «ты». "
+                       "student_input — входная реплика ученика. Не копируй её в student_message. "
+                       "Не включай готовый шаг в вопрос.")
         if module == "diagnostic":
             policy += "\nСоставь два–три этапа с критериями до восьми слов каждый."
         if module == "tutor":
             policy += ("\nПри явной просьбе визуализировать уже заданные данные используй visualization. "
                        "Для функции с указанным диапазоном заполни functions и оставь series пустым. "
                        "Для присланного кода сохрани исходный фрагмент дословно.")
-        if module in {"diagnostic", "evaluation"}:
+        if module == "diagnostic":
             policy += "\nВ evidence приведи дословную цитату из текущей реплики студента."
+        if module == "evaluation":
+            policy += (
+                "\nПеред completion.status=ready отдельно проверь каждый этап из required_stages_below_100. "
+                "Для каждого подтверждённого этапа укажи обновление до 100 и дословную цитату "
+                "из student_message или одной из реплик с role=student в history. "
+                "Учти предыдущие самостоятельные ответы. Если хотя бы один этап не подтверждён, "
+                "верни needs_verification и укажи в next_step_focus, какое объяснение ещё требуется."
+            )
         if module == "guardrail":
             policy += ("\nПроверь, что вопрос задан от лица тьютора, без готовой операции или ответа в вопросе. "
                        "Цитата ошибки ученика допускается как объект проверки в открытом вопросе.")
@@ -289,6 +314,8 @@ def _message(candidate: dict[str, Any]) -> dict[str, Any]:
         raise InvalidModelOutput("GigaChat вернул неверный student_context.")
     if visualization is not None and not isinstance(visualization, dict):
         raise InvalidModelOutput("GigaChat вернул неверную визуализацию.")
+    if context is not None and context.strip() == text.strip():
+        context = None
     return {
         "role": "tutor",
         "text": text.strip(),
@@ -463,11 +490,14 @@ def _status(percent: int) -> str:
     return "completed" if percent == 100 else "in_progress" if percent else "pending"
 
 
-def _apply_updates(state: dict[str, Any], updates: Any) -> None:
+def _apply_updates(state: dict[str, Any], updates: Any, *, check_history: bool = False) -> None:
     if not isinstance(updates, list):
         raise TutorServiceError("stage_updates должен быть массивом.")
     known = {stage["id"] for stage in state["stage_plan"]}
     seen: set[str] = set()
+    previous_answers = [
+        message["text"] for message in state["messages"][-30:] if message["role"] == "student"
+    ] if check_history else []
     for update in updates:
         if not isinstance(update, dict):
             raise TutorServiceError("Обновление этапа имеет неверную структуру.")
@@ -479,7 +509,11 @@ def _apply_updates(state: dict[str, Any], updates: Any) -> None:
         if update.get("status") != _status(percent) or not isinstance(evidence, str) or not evidence.strip():
             continue
         seen.add(stage_id)
-        if evidence.strip() in state.get("last_student_message", ""):
+        quote = evidence.strip()
+        if quote in state.get("last_student_message", "") or (
+            percent > state["stage_mastery"].get(stage_id, 0)
+            and any(quote in answer for answer in previous_answers)
+        ):
             state["stage_mastery"][stage_id] = percent
 
 
@@ -499,6 +533,11 @@ def _guardrail_payload(state: dict[str, Any], source: str, candidate: dict[str, 
     }
 
 
+def _question_key(text: str) -> str:
+    question = text.partition("?")[0]
+    return " ".join(re.findall(r"\w+", re.split(r"[.!]\s+", question)[-1].casefold()))
+
+
 def _checked_candidate(
     state: dict[str, Any],
     source: str,
@@ -507,6 +546,12 @@ def _checked_candidate(
 ) -> dict[str, Any]:
     """Generate a candidate, then require Guardrail approval before it is persisted."""
     guidance: str | None = None
+    prior_questions = set()
+    if source in {"diagnostic", "tutor"} and not VISUAL_REQUEST.match(state.get("last_student_message", "")):
+        prior_questions = {
+            _question_key(item["text"]) for item in state["messages"][-6:]
+            if item["role"] == "tutor" and "?" in item["text"]
+        }
     for _ in range(2):
         try:
             result = factory(guidance)
@@ -543,10 +588,16 @@ def _checked_candidate(
         if source in {"diagnostic", "tutor"} and message["text"].casefold().startswith("готовое решение я не дам"):
             return {"refusal": True}
         if message["text"].casefold() == state.get("last_student_message", "").strip().casefold():
-            candidate["student_message"] = safe_question(state)["text"]
-            candidate["student_context"] = None
+            guidance = "Следующий вопрос должен помочь ученику сделать конкретное действие. Учти его сообщение."
+            continue
         elif source in {"diagnostic", "tutor"} and message["text"].count("?") > 1:
             candidate["student_message"] = message["text"].partition("?")[0] + "?"
+        if _question_key(candidate["student_message"]) in prior_questions:
+            guidance = (
+                "Этот вопрос уже задавался. Дай новую опору на тот же шаг: используй другой факт "
+                "из условия или предложи одно более простое действие. Простая перефразировка не подходит."
+            )
+            continue
         try:
             decision = call_json("guardrail", _guardrail_payload(state, source, candidate, evaluation))
         except InvalidModelOutput:
@@ -613,7 +664,7 @@ def _diagnostic_payload(state: dict[str, Any], guidance: str | None = None) -> d
         "discipline": state.get("discipline"),
         "task": state["task"],
         "materials": _materials(state),
-        "student_message": state.get("last_student_message", ""),
+        "student_input": state.get("last_student_message", ""),
         "history": state["messages"][-30:],
         "session_state": _internal_state(state),
         "stage_plan": state.get("stage_plan") or None,
@@ -623,25 +674,38 @@ def _diagnostic_payload(state: dict[str, Any], guidance: str | None = None) -> d
     return payload
 
 
-def start_diagnostic(state: dict[str, Any], *, model: TutorModel | None = None) -> dict[str, Any]:
+def start_diagnostic(
+    state: dict[str, Any], *, model: TutorModel | None = None, simpler: bool = False,
+) -> dict[str, Any]:
+    help_requested = simpler or bool(HELP_REQUEST.fullmatch(state["last_student_message"].strip()))
+    hint_level = min(state.get("hint_level", 0) + 1, len(HINT_FOCUS)) if help_requested else 0
+
     def factory(guidance: str | None) -> dict[str, Any]:
-        return call_json("diagnostic", _diagnostic_payload(state, guidance), model=reply_model(model))
+        payload = _diagnostic_payload(state, guidance)
+        if hint_level:
+            payload["student_input"] = ""
+            payload["hint_focus"] = HINT_FOCUS[hint_level - 1]
+        return call_json("diagnostic", payload, model=reply_model(model))
 
     result = _checked_candidate(state, "diagnostic", factory)
     if result.get("refusal"):
         return REFUSAL
     if result.get("guardrail_blocked"):
-        return safe_question(state)
+        raise TutorServiceError(DIALOGUE_RETRY)
     if result.get("new_session_required"):
         return {"role": "tutor", "text": NEW_SESSION}
-    if result.get("diagnostic_status") not in {"in_progress", "ready", "needs_clarification"}:
+    status = result.get("diagnostic_status")
+    if status not in {"in_progress", "ready", "needs_clarification"}:
         raise TutorServiceError("Diagnostic Prompt вернул неизвестный статус.")
-    state["needs_diagnostic"] = result.get("diagnostic_status") == "needs_clarification"
+    state["needs_diagnostic"] = status == "needs_clarification" or (
+        status == "in_progress" and not result.get("stage_plan")
+    )
     if not state["needs_diagnostic"]:
         plan = _validate_plan(result.get("stage_plan"))
         state["stage_plan"] = plan
         state["stage_mastery"] = {stage["id"]: 0 for stage in plan}
-        _apply_updates(state, result.get("stage_updates", []))
+        if not help_requested:
+            _apply_updates(state, result.get("stage_updates", []))
         recalculate_progress(state)
     state["discipline"] = result.get("discipline") or state.get("discipline")
     state["task_goal"] = result.get("task_goal")
@@ -650,10 +714,15 @@ def start_diagnostic(state: dict[str, Any], *, model: TutorModel | None = None) 
     state["knowledge_gaps"] = result.get("knowledge_gaps", [])
     state["unverified_knowledge"] = result.get("unverified_knowledge", [])
     state["current_stage_id"] = result.get("current_stage_id")
+    state["hint_level"] = hint_level
     return _message(result)
 
 
 def _evaluation_payload(state: dict[str, Any]) -> dict[str, Any]:
+    verification = None
+    if state["module"] == "binary-search":
+        indices, result = binary_search.trace(binary_search.VALUES, binary_search.TASK["target"])
+        verification = {"expected_checked_indices": indices, "expected_result_index": result}
     return {
         "discipline": state.get("discipline"),
         "task": state["task"],
@@ -662,7 +731,8 @@ def _evaluation_payload(state: dict[str, Any]) -> dict[str, Any]:
         "history": state["messages"][-30:],
         "session_state": _internal_state(state),
         "stage_plan": state["stage_plan"],
-        "verification_results": None,
+        "required_stages_below_100": _required_stages_below_100(state),
+        "verification_results": verification,
     }
 
 
@@ -673,7 +743,7 @@ def _apply_evaluation(state: dict[str, Any], result: dict[str, Any]) -> None:
     }:
         raise TutorServiceError("Evaluation Prompt вернул неизвестный статус ответа.")
     if status not in {"insufficient_context", "no_attempt", "off_topic"}:
-        _apply_updates(state, result.get("stage_updates", []))
+        _apply_updates(state, result.get("stage_updates", []), check_history=status == "correct")
     state["knowledge_level"] = result.get("knowledge_level", state["knowledge_level"])
     for name in ("confirmed_knowledge", "knowledge_gaps", "unverified_knowledge"):
         value = result.get(name)
@@ -683,12 +753,18 @@ def _apply_evaluation(state: dict[str, Any], result: dict[str, Any]) -> None:
     recalculate_progress(state)
 
 
+def _required_stages_below_100(state: dict[str, Any]) -> list[str]:
+    return [
+        stage["id"] for stage in state["stage_plan"]
+        if stage.get("is_required", True) and state["stage_mastery"].get(stage["id"], 0) != 100
+    ]
+
+
 def _completion_is_valid(state: dict[str, Any], evaluation: dict[str, Any]) -> bool:
     completion = evaluation.get("completion")
     if evaluation.get("answer_status") != "correct" or not isinstance(completion, dict) or completion.get("status") != "ready":
         return False
-    required = [stage["id"] for stage in state["stage_plan"] if stage.get("is_required", True)]
-    if not required or any(state["stage_mastery"].get(stage_id, 0) != 100 for stage_id in required):
+    if not any(stage.get("is_required", True) for stage in state["stage_plan"]) or _required_stages_below_100(state):
         return False
     return bool(state.get("last_student_message", "").strip())
 
@@ -698,7 +774,7 @@ def _tutor_payload(state: dict[str, Any], evaluation: dict[str, Any], guidance: 
         "discipline": state.get("discipline"),
         "task": state["task"],
         "materials": _materials(state),
-        "student_message": state["last_student_message"],
+        "student_input": state["last_student_message"],
         "history": state["messages"][-30:],
         "session_state": _internal_state(state),
         "stage_plan": state["stage_plan"],
@@ -714,24 +790,42 @@ def continue_dialogue(state: dict[str, Any], *, model: TutorModel | None = None,
     original = deepcopy(state)
     message = state["last_student_message"]
     visual_request = bool(VISUAL_REQUEST.match(message))
-    if simpler or HELP_REQUEST.match(message) or visual_request:
+    help_requested = simpler or bool(HELP_REQUEST.fullmatch(message.strip()))
+    difficulty = help_requested
+    if help_requested or visual_request:
         evaluation = {
             "answer_status": "no_attempt",
             "recommended_support_level": "low" if visual_request else "high",
             "recommended_question_type": "reasoning" if visual_request else "decomposition",
             "next_step_focus": (
                 "Визуализируй уже заданные данные и задай один вопрос об их чтении."
-                if visual_request else "Один более простой вопрос. Оставь действие и результат ученику."
+                if visual_request else ""
             ),
         }
     else:
         try:
-            evaluation = call_json("evaluation", _evaluation_payload(state))
-        except InvalidModelOutput:
-            return safe_question(state)
+            evaluation = call_json("evaluation", _evaluation_payload(state), model=reply_model(None))
+        except InvalidModelOutput as error:
+            raise TutorServiceError(DIALOGUE_RETRY) from error
         if evaluation.get("new_session_required"):
             return {"role": "tutor", "text": NEW_SESSION}
         _apply_evaluation(state, evaluation)
+        difficulty = evaluation["answer_status"] in {
+            "incorrect", "partially_correct", "unsubstantiated", "no_attempt",
+        }
+        if state["current_stage_id"] != original["current_stage_id"] or any(
+            mastery > original["stage_mastery"].get(stage, 0)
+            for stage, mastery in state["stage_mastery"].items()
+        ):
+            state["hint_level"] = 0
+        elif evaluation["answer_status"] == "correct":
+            state["hint_level"] = 0
+    if difficulty:
+        level = min(state.get("hint_level", 0) + 1, len(HINT_FOCUS))
+        state["hint_level"] = level
+        evaluation["hint_focus"] = HINT_FOCUS[level - 1]
+        if level > 1:
+            evaluation["recommended_support_level"] = "high"
     if _completion_is_valid(state, evaluation):
         state["complete"] = True
         recalculate_progress(state)
@@ -752,8 +846,24 @@ def continue_dialogue(state: dict[str, Any], *, model: TutorModel | None = None,
             return {"role": "tutor", "text": "Учебная сессия завершена."}
         return _message(result)
 
+    completion = evaluation.get("completion")
+    missing = _required_stages_below_100(state)
+    if isinstance(completion, dict) and completion.get("status") == "ready" and missing:
+        missing_stage = next(stage for stage in state["stage_plan"] if stage["id"] == missing[0])
+        evaluation = {
+            **evaluation,
+            "completion": {"status": "needs_verification"},
+            "next_step_focus": (
+                "Попроси подтвердить один ещё не зачтённый критерий. "
+                f"Критерий: {missing_stage['completion_criterion']}"
+            ),
+        }
+
     def tutor_factory(guidance: str | None) -> dict[str, Any]:
-        return call_json("tutor", _tutor_payload(state, evaluation, guidance), model=reply_model(model))
+        payload = _tutor_payload(state, evaluation, guidance)
+        if help_requested and not visual_request:
+            payload["student_input"] = ""
+        return call_json("tutor", payload, model=reply_model(model))
 
     result = _checked_candidate(state, "tutor", tutor_factory, evaluation)
     if result.get("refusal"):
@@ -761,7 +871,7 @@ def continue_dialogue(state: dict[str, Any], *, model: TutorModel | None = None,
         return REFUSAL
     if result.get("guardrail_blocked"):
         state.update(original)
-        return safe_question(state)
+        raise TutorServiceError(DIALOGUE_RETRY)
     if result.get("new_session_required"):
         state.update(original)
         return {"role": "tutor", "text": NEW_SESSION}
