@@ -8,3 +8,5 @@ node_modules/
 dist/
 exppo-go-qr.png
 sber-tutor-invited-arm64.apk
+
+.idea/
