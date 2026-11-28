@@ -10,11 +10,16 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
-from .assessment import Assessment, assess
-from .custom_tutor import custom_turn
+from . import binary_search, curriculum, linear_equations
 from .lecture import INTRO as LECTURE_INTRO, TASK as LECTURE_TASK, prepare_lecture
-from .modules import MODULES
-from .dialogue import advance, current_step
+from .tutor_orchestrator import TutorServiceError, continue_dialogue, create_state, start_diagnostic
+
+
+TASKS = {
+    "physics": curriculum.TASK,
+    "binary-search": binary_search.TASK,
+    "linear-equations": linear_equations.TASK,
+}
 
 
 def connect():
@@ -69,34 +74,15 @@ def load(conn, key):
     if row is None:
         raise HTTPException(404, "Сессия не найдена")
     state = json.loads(row["state"])
-    if "practice_index" not in state:
-        raise HTTPException(404, "Сессия относится к предыдущему учебному модулю")
+    if "awaiting_task" not in state and state.get("module") != "lecture":
+        raise HTTPException(409, "Сессия создана предыдущей версией тьютора. Создайте новую сессию.")
     return state, row["revision"]
 
 
 def public(state):
-    response = {key: state[key] for key in ("task", "messages", "complete", "solution")}
-    if state.get("module") == "lecture":
-        return response
-    response["understanding"] = {
-        "hints": sum(count for step, count in state["attempts"].items() if step.startswith("help:")),
-        "difficulties": sorted({difficulty for difficulty in state["difficulties"].values() if difficulty}),
-    }
-    if state.get("module") == "custom":
-        return response
-    module = MODULES[state.get("module", "physics")]
-    steps = [
-        {"label": label, "done": skill in state["mastered"]}
-        for skill, label in module.STEP_LABELS.items()
-    ]
-    steps.append({"label": "Самостоятельное решение", "done": bool(state["solution"])})
-    practice = state["practice_index"]
-    response["progress"] = {
-        "steps": steps,
-        "current": next((step["label"] for step in steps if not step["done"]), None),
-        "practice_done": practice,
-        "practice_total": len(module.PRACTICE),
-    }
+    response = {key: state[key] for key in ("task", "messages", "complete")}
+    if state.get("module") != "lecture":
+        response["visible_progress"] = state.get("visible_progress", 0)
     return response
 
 
@@ -111,6 +97,10 @@ def require_invitation(x_tutor_invite: str = Header(default="")):
         raise HTTPException(403, "Введите действующий код приглашения")
 
 
+def service_error(error: TutorServiceError) -> HTTPException:
+    return HTTPException(503, str(error))
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -118,24 +108,27 @@ def health():
 
 @app.post("/sessions", status_code=201, dependencies=[Depends(require_invitation)])
 def create_session(module: Literal["physics", "binary-search", "linear-equations", "lecture", "custom"] = "physics"):
-    curriculum = MODULES.get(module)
-    task, intro = (curriculum.TASK, next(iter(curriculum.SKILLS.values()))[1]) if curriculum else (LECTURE_TASK, LECTURE_INTRO)
-    if module == "custom":
-        task = {"title": "Своя задача", "description": "Разбор с тутором", "goal": "Реши задачу по шагам."}
-        intro = "Введи условие своей задачи и расскажи, что уже удалось сделать."
+    if module == "lecture":
+        state = {
+            "module": module,
+            "task": LECTURE_TASK,
+            "messages": [{"role": "tutor", "text": LECTURE_INTRO, "student_context": None, "visualization": None}],
+            "complete": False,
+        }
+    else:
+        task = TASKS[module] if module in TASKS else {
+            "title": "Своя задача", "description": "Разбор с тутором", "goal": "Сформулируй условие задачи.",
+        }
+        state = create_state(module, task, "")
+        if module != "custom":
+            try:
+                reply = start_diagnostic(state)
+            except TutorServiceError as error:
+                raise service_error(error)
+            state["messages"].append(reply)
+
     token = secrets.token_urlsafe(32)
     key = token_hash(f"Bearer {token}")
-    state = {
-        "module": module,
-        "task": task,
-        "messages": [{"role": "tutor", "text": intro}],
-        "mastered": {},
-        "attempts": {},
-        "difficulties": {},
-        "practice_index": 0,
-        "complete": False,
-        "solution": None,
-    }
     with closing(connect()) as conn, conn:
         conn.execute("INSERT INTO sessions(token_hash, state) VALUES (?, ?)", (key, json.dumps(state)))
     return {"token": token, "session": public(state)}
@@ -155,8 +148,7 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
         for _ in range(3):
             state, revision = load(conn, key)
             existing = conn.execute(
-                "SELECT payload FROM turns WHERE token_hash = ? AND request_id = ?",
-                (key, turn.request_id),
+                "SELECT payload FROM turns WHERE token_hash = ? AND request_id = ?", (key, turn.request_id),
             ).fetchone()
             if existing:
                 if existing["payload"] != payload:
@@ -165,32 +157,31 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
             if state["complete"]:
                 return public(state)
 
-            message = "Я в тупике" if turn.simpler else turn.text
-            if state.get("module") == "custom":
-                reply = custom_turn(state, turn.text, turn.simpler)
-            elif state.get("module") == "lecture":
-                if turn.simpler:
-                    raise HTTPException(422, "Для подготовки к лекции введи запрос")
-                reply = prepare_lecture(turn.text, state["messages"][-12:])
-            else:
-                step = current_step(state)
-                assessment = Assessment()
-                if not turn.simpler and (
-                    step != "practice" or MODULES[state.get("module", "physics")].check_practice(
-                        turn.text, state["practice_index"],
-                    ) is None
-                ):
-                    assessment = assess(
-                        turn.text, state["task"], step, state["messages"][-12:],
-                        list(state["mastered"]), state.get("module", "physics"),
-                    )
-                reply = advance(state, turn.text, turn.simpler, assessment)
+            message = "Мне нужен вопрос попроще" if turn.simpler else turn.text
+            try:
+                if state.get("module") == "lecture":
+                    if turn.simpler:
+                        raise HTTPException(422, "Для подготовки к лекции введи запрос")
+                    reply = {"role": "tutor", "text": prepare_lecture(turn.text, state["messages"][-12:]), "student_context": None, "visualization": None}
+                else:
+                    state["last_student_message"] = message
+                    if state.get("awaiting_task"):
+                        if turn.simpler:
+                            raise HTTPException(422, "Сначала введи условие задачи")
+                        state["task"] = {"title": "Своя задача", "description": turn.text, "goal": "Самостоятельно реши задачу и обоснуй ход рассуждений."}
+                        reply = start_diagnostic(state)
+                        state["awaiting_task"] = False
+                    elif state.get("needs_diagnostic"):
+                        reply = start_diagnostic(state)
+                    else:
+                        reply = continue_dialogue(state)
+            except TutorServiceError as error:
+                raise service_error(error)
+
             state["messages"].extend([
                 {"role": "student", "text": message, "request_id": turn.request_id},
-                {"role": "tutor", "text": reply},
+                reply,
             ])
-
-            # The compare-and-swap keeps the model call outside the write transaction.
             with conn:
                 updated = conn.execute(
                     "UPDATE sessions SET state = ?, revision = revision + 1 WHERE token_hash = ? AND revision = ?",
