@@ -28,18 +28,18 @@ interface CurriculumTopic {
 
 const CURRICULUM_TOPICS: CurriculumTopic[] = [
   {
-    id: 'physics',
-    subject: 'physics',
-    module: 'physics',
-    title: 'Равномерное движение',
-    subtitle: 'Перевод единиц, скорость и путь',
-  },
-  {
     id: 'linear-equations',
     subject: 'math',
     module: 'linear-equations',
     title: 'Линейные уравнения',
     subtitle: 'Преобразования равенства и проверка корня',
+  },
+  {
+    id: 'physics',
+    subject: 'physics',
+    module: 'physics',
+    title: 'Равномерное движение',
+    subtitle: 'Перевод единиц, скорость и путь',
   },
   {
     id: 'binary-search',
@@ -85,7 +85,7 @@ export default function LearnTabScreen() {
     setCreateError(null);
     setIsCreating(true);
     try {
-      const session = await createChat({ subject: 'physics', module: 'custom' });
+      const session = await createChat({ subject: 'math', module: 'custom' });
       router.push(`/chat/${session.id}`);
     } catch (error) {
       const message = getErrorMessage(error);
@@ -168,7 +168,7 @@ export default function LearnTabScreen() {
                   color={colors.mintText}
                 />
               </View>
-              <Text style={styles.tileTitle}>Репетитор</Text>
+              <Text style={styles.tileTitle}>Крократ</Text>
               <Text style={styles.tileSub}>Открыть чистый чат</Text>
             </Pressable>
 
@@ -312,7 +312,7 @@ export default function LearnTabScreen() {
               />
               <Text style={styles.emptyTitle}>Пока нет активных разборов</Text>
               <Text style={styles.emptySubtitle}>
-                Выбери модуль выше, нажми «Репетитор» или введи свою задачу на
+                Выбери модуль выше, нажми «Крократ» или введи свою задачу на
                 главной.
               </Text>
             </View>

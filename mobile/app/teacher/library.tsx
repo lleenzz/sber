@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Platform,
@@ -12,8 +12,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTeacher } from '../../src/context/TeacherContext';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
+import type { SubjectId } from '../../src/types/chat';
 import type { LessonScenario } from '../../src/types/teacher';
+
+type SubjectFilter = 'all' | SubjectId;
+
+const FILTERS: Array<{ id: SubjectFilter; label: string }> = [
+  { id: 'all', label: 'Все' },
+  ...SUBJECT_ORDER.map(id => ({ id, label: SUBJECT_META[id].label })),
+];
 
 function pluralizeBlocks(count: number): string {
   const mod10 = count % 10;
@@ -32,10 +40,27 @@ export default function TeacherLibraryScreen() {
     deleteScenario,
     createScenarioFromMaterial,
   } = useTeacher();
+  const [filter, setFilter] = useState<SubjectFilter>('all');
+
+  const filteredScenarios = useMemo(
+    () =>
+      filter === 'all'
+        ? scenarios
+        : scenarios.filter(item => item.subject === filter),
+    [filter, scenarios],
+  );
+
+  const filteredMaterials = useMemo(
+    () =>
+      filter === 'all'
+        ? materials
+        : materials.filter(item => item.subject === filter),
+    [filter, materials],
+  );
 
   const handleOpenScenario = (scenario: LessonScenario) => {
     selectScenario(scenario.id);
-    router.push('/teacher/constructor');
+    router.push('/teacher/builder');
   };
 
   const handleDeleteScenario = (scenario: LessonScenario) => {
@@ -60,7 +85,7 @@ export default function TeacherLibraryScreen() {
   const handleCreateFromMaterial = (materialId: string) => {
     const created = createScenarioFromMaterial(materialId);
     if (created) {
-      router.push('/teacher/constructor');
+      router.push('/teacher/builder');
     }
   };
 
@@ -77,15 +102,63 @@ export default function TeacherLibraryScreen() {
           </Text>
         </View>
 
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filtersRow}
+        >
+          {FILTERS.map(item => {
+            const active = filter === item.id;
+            const accent =
+              item.id === 'all'
+                ? colors.primary
+                : SUBJECT_META[item.id].accent;
+            const muted =
+              item.id === 'all'
+                ? colors.mintBg
+                : SUBJECT_META[item.id].muted;
+
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => setFilter(item.id)}
+                style={[
+                  styles.filterChip,
+                  active && {
+                    backgroundColor: muted,
+                    borderColor: accent,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    active && { color: accent },
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
         {/* My Scenarios Section */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Мои занятия</Text>
-            <Text style={styles.countBadge}>{scenarios.length}</Text>
+            <Text style={styles.countBadge}>{filteredScenarios.length}</Text>
           </View>
 
-          <View style={styles.list}>
-            {scenarios.map(item => {
+          {filteredScenarios.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Text style={styles.emptyText}>
+                В этом разделе пока нет сценариев. Создайте занятие на основе материала ниже.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.list}>
+              {filteredScenarios.map(item => {
               const meta = SUBJECT_META[item.subject];
               const totalMin = item.blocks.reduce(
                 (sum, b) => sum + b.durationMin,
@@ -174,18 +247,19 @@ export default function TeacherLibraryScreen() {
                 </Pressable>
               );
             })}
-          </View>
+            </View>
+          )}
         </View>
 
         {/* Materials Section */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Материалы</Text>
-            <Text style={styles.countBadge}>{materials.length}</Text>
+            <Text style={styles.countBadge}>{filteredMaterials.length}</Text>
           </View>
 
           <View style={styles.list}>
-            {materials.map(mat => {
+            {filteredMaterials.map(mat => {
               const meta = SUBJECT_META[mat.subject];
               return (
                 <View key={mat.id} style={styles.card}>
@@ -263,6 +337,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
     lineHeight: 20,
+  },
+  filtersRow: {
+    gap: spacing.sm,
+  },
+  filterChip: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.chip,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  filterText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textSecondary,
+  },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.textSecondary,
   },
   sectionBlock: {
     gap: spacing.md,

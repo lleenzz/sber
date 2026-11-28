@@ -77,7 +77,7 @@ export default function TeacherTabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="constructor"
+        name="builder"
         options={{
           title: 'Конструктор',
           tabBarIcon: ({ focused, color }) => (

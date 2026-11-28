@@ -1,9 +1,9 @@
-export type SubjectId = 'physics' | 'math' | 'cs';
+export type SubjectId = 'math' | 'physics' | 'cs';
 
 export type BackendModule =
+  | 'linear-equations'
   | 'physics'
   | 'binary-search'
-  | 'linear-equations'
   | 'custom'
   | 'lecture';
 

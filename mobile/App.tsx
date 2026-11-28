@@ -31,8 +31,8 @@ const endpointKey = 'physics-api-url';
 const moduleKey = 'tutor-selected-module';
 const studyModules = [
   ['linear-equations', 'Линейные уравнения'],
-  ['binary-search', 'Бинарный поиск'],
   ['physics', 'Равномерное движение'],
+  ['binary-search', 'Бинарный поиск'],
   ['custom', 'Своя задача'],
 ] as const;
 
@@ -701,8 +701,8 @@ export default function App() {
           <Text accessibilityRole="header" style={styles.setupTitle}>Ученику</Text>
           <Button label="Своя задача" onPress={() => selectModule('custom')} />
           <Button label="Математика · Линейные уравнения" onPress={() => selectModule('linear-equations')} />
-          <Button label="Бинарный поиск" onPress={() => selectModule('binary-search')} />
           <Button label="Физика · Равномерное движение" secondary onPress={() => selectModule('physics')} />
+          <Button label="Информатика · Бинарный поиск" secondary onPress={() => selectModule('binary-search')} />
           <Button label="Карта знаний и паспорт" secondary onPress={() => setWorkspace({ kind: 'progress' })} />
           <Button label="Календарь" secondary onPress={() => setWorkspace({ kind: 'calendar' })} />
           <Button label="Личный черновик" secondary onPress={() => setWorkspace({ kind: 'notes' })} />

@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KrokratMascot } from '../../src/components/KrokratMascot';
 import { TeacherTopBar } from '../../src/components/TeacherTopBar';
 import { useTeacher } from '../../src/context/TeacherContext';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
@@ -26,12 +27,12 @@ export default function TeacherHomeScreen() {
 
   const handleOpenScenario = (id: string) => {
     selectScenario(id);
-    router.push('/teacher/constructor');
+    router.push('/teacher/builder');
   };
 
   const handleCreateNewLesson = () => {
-    createScenario({ title: 'Новое занятие', subject: 'physics' });
-    router.push('/teacher/constructor');
+    createScenario({ title: 'Новое занятие', subject: 'math' });
+    router.push('/teacher/builder');
   };
 
   return (
@@ -42,15 +43,18 @@ export default function TeacherHomeScreen() {
       >
         <TeacherTopBar />
 
-        {/* Editorial Headline */}
+        {/* Editorial Headline + Krokrat greeting */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.eyebrow}>МАСТЕРСКАЯ ПРЕПОДАВАТЕЛЯ</Text>
-          <Text style={styles.heroHeadline}>
-            Создавай. Вдохновляй<Text style={styles.headlineDot}>.</Text>
-          </Text>
-          <Text style={styles.heroSubline}>
-            Связывай теорию с практикой.
-          </Text>
+          <View style={styles.editorialTextCol}>
+            <Text style={styles.eyebrow}>МАСТЕРСКАЯ ПРЕПОДАВАТЕЛЯ</Text>
+            <Text style={styles.heroHeadline}>
+              Создавай. Вдохновляй<Text style={styles.headlineDot}>.</Text>
+            </Text>
+            <Text style={styles.heroSubline}>
+              Связывай теорию с практикой.
+            </Text>
+          </View>
+          <KrokratMascot variant="wave" size="card" />
         </View>
 
         {/* Dark-green Hero Card (#245C44) */}
@@ -63,7 +67,7 @@ export default function TeacherHomeScreen() {
             Диагностика, теория, практика и проверка понимания.
           </Text>
           <Pressable
-            onPress={() => router.push('/teacher/constructor')}
+            onPress={() => router.push('/teacher/builder')}
             style={({ pressed }) => [
               styles.heroBtn,
               pressed && styles.pressed,
@@ -84,7 +88,7 @@ export default function TeacherHomeScreen() {
           <View style={styles.tilesGrid}>
             <View style={styles.tilesRow}>
               <Pressable
-                onPress={() => router.push('/teacher/constructor')}
+                onPress={() => router.push('/teacher/builder')}
                 style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
               >
                 <View style={[styles.tileIcon, { backgroundColor: colors.mintBg }]}>
@@ -277,6 +281,13 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   editorialHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  editorialTextCol: {
+    flex: 1,
     gap: spacing.xs,
   },
   eyebrow: {

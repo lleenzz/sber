@@ -16,11 +16,11 @@ import {
   BLOCK_CATEGORY_META,
   useTeacher,
 } from '../../src/context/TeacherContext';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { SubjectId } from '../../src/types/chat';
 import type { LessonBlock, LessonBlockCategory } from '../../src/types/teacher';
 
-const SUBJECTS: SubjectId[] = ['physics', 'math', 'cs'];
+const SUBJECTS: SubjectId[] = SUBJECT_ORDER;
 const CATEGORIES: LessonBlockCategory[] = [
   'diagnostic',
   'theory',
@@ -151,7 +151,7 @@ export default function TeacherConstructorScreen() {
   const handleSharePlan = async () => {
     const subjectLabel = SUBJECT_META[activeScenario.subject].label;
     const lines = [
-      `План занятия: ${activeScenario.title}`,
+      `СоЗнание · План занятия: ${activeScenario.title}`,
       `Предмет: ${subjectLabel} · ${totalMinutes} ${pluralizeMinutes(totalMinutes)}`,
       '',
       ...timelineRows.map(
@@ -182,7 +182,7 @@ export default function TeacherConstructorScreen() {
             <Text style={styles.screenTitle}>Конструктор</Text>
             <Pressable
               onPress={() => {
-                createScenario({ title: 'Новое занятие', subject: 'physics' });
+                createScenario({ title: 'Новое занятие', subject: 'math' });
               }}
               style={({ pressed }) => [
                 styles.newScenarioBtn,

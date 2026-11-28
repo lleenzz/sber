@@ -16,13 +16,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiSettingsModal } from '../../src/components/ApiSettingsModal';
 import { EurekaLogo } from '../../src/components/EurekaLogo';
+import { KrokratMascot } from '../../src/components/KrokratMascot';
 import {
   addDays,
   toLocalDateKey,
   useChats,
 } from '../../src/context/ChatsContext';
 import { getErrorMessage } from '../../src/services/api';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { MessageAttachment, SubjectId } from '../../src/types/chat';
 import {
   pickDocumentFile,
@@ -30,7 +31,7 @@ import {
   takePhotoWithCamera,
 } from '../../src/utils/attachments';
 
-const SUBJECTS: SubjectId[] = ['physics', 'math', 'cs'];
+const SUBJECTS: SubjectId[] = SUBJECT_ORDER;
 
 const WEEKDAYS_UPPER = [
   'ВОСКРЕСЕНЬЕ',
@@ -85,7 +86,7 @@ export default function HomeTabScreen() {
   const router = useRouter();
   const { sessions, activityByDate, stats, createChat } = useChats();
 
-  const [subject, setSubject] = useState<SubjectId>('physics');
+  const [subject, setSubject] = useState<SubjectId>('math');
   const [taskText, setTaskText] = useState('');
   const [attachment, setAttachment] = useState<MessageAttachment | undefined>(
     undefined,
@@ -287,7 +288,7 @@ export default function HomeTabScreen() {
             onLongPress={() => setApiSettingsOpen(true)}
             delayLongPress={600}
             hitSlop={8}
-            accessibilityLabel="эврика."
+            accessibilityLabel="СоЗнание"
             style={({ pressed }) => pressed && styles.pressed}
           >
             <EurekaLogo />
@@ -305,15 +306,18 @@ export default function HomeTabScreen() {
           </Pressable>
         </View>
 
-        {/* Editorial Headline */}
+        {/* Editorial Headline + Krokrat greeting */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.eyebrow}>{getTodayEyebrow()}</Text>
-          <Text style={styles.heroHeadline}>
-            Время понять<Text style={styles.headlineDot}>.</Text>
-          </Text>
-          <Text style={styles.heroSubline}>
-            Маленькие шаги. Большие открытия.
-          </Text>
+          <View style={styles.editorialTextCol}>
+            <Text style={styles.eyebrow}>{getTodayEyebrow()}</Text>
+            <Text style={styles.heroHeadline}>
+              Время понять<Text style={styles.headlineDot}>.</Text>
+            </Text>
+            <Text style={styles.heroSubline}>
+              Маленькие шаги. Большие открытия.
+            </Text>
+          </View>
+          <KrokratMascot variant="wave" size="card" />
         </View>
 
         {/* Hero Card (#245C44) */}
@@ -651,6 +655,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   editorialHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  editorialTextCol: {
+    flex: 1,
     gap: spacing.xs,
   },
   eyebrow: {

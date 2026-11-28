@@ -278,7 +278,7 @@ export default function TeacherCalendarScreen() {
                         <Pressable
                           onPress={() => {
                             selectScenario(ev.scenarioId!);
-                            router.push('/teacher/constructor');
+                            router.push('/teacher/builder');
                           }}
                           style={styles.scenarioLinkPill}
                         >

@@ -133,7 +133,7 @@ export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
             </View>
             <View style={styles.headerTextCol}>
               <Text style={styles.title}>Подключение к серверу</Text>
-              <Text style={styles.subtitle}>Настройка режима «эврика.»</Text>
+              <Text style={styles.subtitle}>Настройка режима «СоЗнание»</Text>
             </View>
             <Pressable
               onPress={onClose}
@@ -218,7 +218,7 @@ export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
               <Text style={styles.helperText}>
                 {useMock
                   ? 'Офлайн-режим с локальным симулятором диалога — работает без сервера.'
-                  : 'Реальный бэкенд FastAPI: Физика, Вышмат, Информатика и свои задачи.'}
+                  : 'Реальный бэкенд FastAPI: Математика, Физика, Информатика и свои задачи.'}
               </Text>
             </View>
 

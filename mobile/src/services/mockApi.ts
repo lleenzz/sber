@@ -41,12 +41,12 @@ function delay(ms = 240): Promise<void> {
 
 export function buildGreetingText(subject: SubjectId): string {
   switch (subject) {
-    case 'physics':
-      return 'Привет! Я твой сократовский наставник по физике. Напиши условие задачи, сфотографируй его или прикрепи файл (.pdf / .txt) — разберёмся шаг за шагом без готовых ответов.';
     case 'math':
-      return 'Привет! Я наставник по высшей математике. Введи условие задачи, приложи фото или файл — и мы вместе дойдём до решения через наводящие вопросы.';
+      return 'Привет! Я Крократ, наставник по математике в «СоЗнании». Введи условие задачи, приложи фото или файл — и мы вместе дойдём до решения через наводящие вопросы.';
+    case 'physics':
+      return 'Привет! Я Крократ, твой сократовский наставник по физике в «СоЗнании». Напиши условие задачи, сфотографируй его или прикрепи файл (.pdf / .txt) — разберёмся шаг за шагом без готовых ответов.';
     case 'cs':
-      return 'Привет! Я наставник по информатике. Опиши задачу, прикрепи скриншот или файл с условием, чтобы мы по шагам выстроили алгоритм без готового кода.';
+      return 'Привет! Я Крократ, наставник по информатике в «СоЗнании». Опиши задачу, прикрепи скриншот или файл с условием, чтобы мы по шагам выстроили алгоритм без готового кода.';
   }
 }
 
@@ -380,7 +380,7 @@ export async function mockCreateSession(
     const greeting: ChatMessage = {
       id: uid('msg'),
       role: 'tutor',
-      text: 'Укажите предмет и тему лекции. Можно добавить уровень аудитории и длительность занятия.',
+      text: 'Привет! Я Крократ. Укажите предмет и тему лекции — помогу собрать сценарий, уровень аудитории и длительность занятия.',
       createdAt: timestamp,
     };
     return {
@@ -388,7 +388,7 @@ export async function mockCreateSession(
       module: 'lecture',
       subject: input.subject,
       title: 'Подготовка к лекции',
-      taskCondition: 'Математика, информатика и физика',
+      taskCondition: 'Математика, физика и информатика',
       currentStep: 0,
       totalSteps: TOTAL_STEPS,
       difficulty: 'medium',
@@ -406,6 +406,7 @@ export async function mockCreateSession(
   );
 
   if (!hasInitialTask) {
+    const isCustomEmpty = !input.module || input.module === 'custom';
     const greeting: ChatMessage = {
       id: uid('msg'),
       role: 'tutor',
@@ -415,6 +416,7 @@ export async function mockCreateSession(
     return {
       id: uid('chat'),
       module: input.module,
+      awaitingTask: isCustomEmpty,
       subject: input.subject,
       title: 'Новая задача',
       taskCondition: null,
@@ -424,7 +426,7 @@ export async function mockCreateSession(
       antiCheatCount: 0,
       stuckCount: 0,
       isCompleted: false,
-      messages: [greeting],
+      messages: isCustomEmpty ? [] : [greeting],
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -606,6 +608,7 @@ export async function mockSendMessage(
     return {
       tutorMessage,
       nextStep: 1,
+      awaitingTask: false,
       difficulty: 'medium',
       antiCheatTriggered: false,
       isCompleted: false,

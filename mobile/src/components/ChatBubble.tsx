@@ -3,6 +3,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing } from '../theme/tokens';
 import type { ChatMessage } from '../types/chat';
+import { KrokratMascot } from './KrokratMascot';
 import { RichMathText } from './RichMathText';
 import { VisualWidgetRenderer } from './widgets/VisualWidgetRenderer';
 
@@ -16,6 +17,12 @@ export function ChatBubble({ message, accentColor }: ChatBubbleProps) {
 
   return (
     <View style={[styles.row, isUser ? styles.rowUser : styles.rowTutor]}>
+      {!isUser ? (
+        <View style={styles.tutorHeader}>
+          <KrokratMascot variant="think" size="avatar" />
+          <Text style={styles.tutorName}>Крократ</Text>
+        </View>
+      ) : null}
       <View
         style={[
           styles.bubble,
@@ -99,6 +106,17 @@ const styles = StyleSheet.create({
   },
   rowTutor: {
     alignItems: 'flex-start',
+  },
+  tutorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  tutorName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brandPurpleDark,
   },
   bubble: {
     maxWidth: '88%',

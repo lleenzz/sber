@@ -36,7 +36,7 @@ const ACTIVITY_STORAGE_KEY = '@socratik/activity_v1';
 const MISTAKES_STORAGE_KEY = '@socratik/mistakes_v1';
 const DAILY_GOAL = 8;
 
-const SUBJECT_IDS: SubjectId[] = ['physics', 'math', 'cs'];
+const SUBJECT_IDS: SubjectId[] = ['math', 'physics', 'cs'];
 
 export function toLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();

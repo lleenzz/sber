@@ -83,6 +83,96 @@ function buildInitialScenarios(): LessonScenario[] {
   const ts = nowIso();
   return [
     {
+      id: 'scenario_linear_equations',
+      title: 'Линейные уравнения',
+      subject: 'math',
+      status: 'saved',
+      createdAt: ts,
+      updatedAt: ts,
+      blocks: [
+        {
+          id: 'blk_le_1',
+          title: 'Входная диагностика',
+          durationMin: 5,
+          category: 'diagnostic',
+          notes: 'Короткая проверка: равносильные преобразования и перенос слагаемых с изменением знака.',
+        },
+        {
+          id: 'blk_le_2',
+          title: 'Теория равносильных переходов',
+          durationMin: 10,
+          category: 'theory',
+          notes: 'Принцип весов для равенства и деление обеих частей на ненулевой коэффициент.',
+        },
+        {
+          id: 'blk_le_3',
+          title: 'Сократовский разбор ошибок',
+          durationMin: 10,
+          category: 'socratic',
+          notes: 'Почему при переносе через знак «=» меняется знак и как проверять корень подстановкой.',
+        },
+        {
+          id: 'blk_le_4',
+          title: 'Самостоятельная практика',
+          durationMin: 15,
+          category: 'practice',
+          notes: 'Уравнения со скобками и дробными коэффициентами с самопроверкой ответа.',
+        },
+        {
+          id: 'blk_le_5',
+          title: 'Контроль понимания',
+          durationMin: 5,
+          category: 'check',
+          notes: 'Мини-задание на поиск ошибки в готовом неверном преобразовании.',
+        },
+      ],
+    },
+    {
+      id: 'scenario_newton_dynamics',
+      title: 'Законы Ньютона: динамика',
+      subject: 'physics',
+      status: 'saved',
+      createdAt: ts,
+      updatedAt: ts,
+      blocks: [
+        {
+          id: 'blk_nd_1',
+          title: 'Входная диагностика',
+          durationMin: 5,
+          category: 'diagnostic',
+          notes: 'Разбор частых мифов об инерции и направлении силы трения.',
+        },
+        {
+          id: 'blk_nd_2',
+          title: 'Теоретический материал',
+          durationMin: 12,
+          category: 'theory',
+          notes: 'Три закона Ньютона, разложение сил на оси OX и OY.',
+        },
+        {
+          id: 'blk_nd_3',
+          title: 'Сократовский диалог',
+          durationMin: 10,
+          category: 'socratic',
+          notes: 'Разбор наклонной плоскости: почему N не всегда равно mg.',
+        },
+        {
+          id: 'blk_nd_4',
+          title: 'Интерактивный эксперимент',
+          durationMin: 10,
+          category: 'experiment',
+          notes: 'Изменение угла наклона и оценка порога начала скольжения.',
+        },
+        {
+          id: 'blk_nd_5',
+          title: 'Контроль понимания',
+          durationMin: 8,
+          category: 'check',
+          notes: 'Составление уравнений проекций без готовых формул.',
+        },
+      ],
+    },
+    {
       id: 'scenario_search_algorithms',
       title: 'Алгоритмы поиска',
       subject: 'cs',
@@ -141,72 +231,10 @@ function buildInitialScenarios(): LessonScenario[] {
         },
       ],
     },
-    {
-      id: 'scenario_newton_dynamics',
-      title: 'Законы Ньютона: динамика',
-      subject: 'physics',
-      status: 'saved',
-      createdAt: ts,
-      updatedAt: ts,
-      blocks: [
-        {
-          id: 'blk_nd_1',
-          title: 'Входная диагностика',
-          durationMin: 5,
-          category: 'diagnostic',
-          notes: 'Разбор частых мифов об инерции и направлении силы трения.',
-        },
-        {
-          id: 'blk_nd_2',
-          title: 'Теоретический материал',
-          durationMin: 12,
-          category: 'theory',
-          notes: 'Три закона Ньютона, разложение сил на оси OX и OY.',
-        },
-        {
-          id: 'blk_nd_3',
-          title: 'Сократовский диалог',
-          durationMin: 10,
-          category: 'socratic',
-          notes: 'Разбор наклонной плоскости: почему N не всегда равно mg.',
-        },
-        {
-          id: 'blk_nd_4',
-          title: 'Интерактивный эксперимент',
-          durationMin: 10,
-          category: 'experiment',
-          notes: 'Изменение угла наклона и оценка порога начала скольжения.',
-        },
-        {
-          id: 'blk_nd_5',
-          title: 'Контроль понимания',
-          durationMin: 8,
-          category: 'check',
-          notes: 'Составление уравнений проекций без готовых формул.',
-        },
-      ],
-    },
   ];
 }
 
 const INITIAL_MATERIALS: TeacherMaterial[] = [
-  {
-    id: 'mat_search_pdf',
-    title: 'Лекция. Алгоритмы поиска · PDF',
-    format: 'PDF',
-    subject: 'cs',
-    sizeLabel: '1.8 МБ · 14 стр.',
-    description:
-      'Опорный конспект по линейному и бинарному поиску, инвариантам цикла и разбору краевых случаев.',
-    suggestedTitle: 'Бинарный поиск и инварианты',
-    suggestedBlocks: [
-      { title: 'Входная диагностика', durationMin: 5, category: 'diagnostic' },
-      { title: 'Теоретический материал', durationMin: 12, category: 'theory' },
-      { title: 'Сократовский диалог', durationMin: 8, category: 'socratic' },
-      { title: 'Практика с указателями L и R', durationMin: 15, category: 'practice' },
-      { title: 'Контроль понимания', durationMin: 5, category: 'check' },
-    ],
-  },
   {
     id: 'mat_linear_eq_pdf',
     title: 'Конспект. Линейные уравнения · PDF',
@@ -238,6 +266,23 @@ const INITIAL_MATERIALS: TeacherMaterial[] = [
       { title: 'Модель сил и проекции', durationMin: 12, category: 'theory' },
       { title: 'Интерактивный эксперимент', durationMin: 10, category: 'experiment' },
       { title: 'Практика по задачам', durationMin: 13, category: 'practice' },
+      { title: 'Контроль понимания', durationMin: 5, category: 'check' },
+    ],
+  },
+  {
+    id: 'mat_search_pdf',
+    title: 'Лекция. Алгоритмы поиска · PDF',
+    format: 'PDF',
+    subject: 'cs',
+    sizeLabel: '1.8 МБ · 14 стр.',
+    description:
+      'Опорный конспект по линейному и бинарному поиску, инвариантам цикла и разбору краевых случаев.',
+    suggestedTitle: 'Бинарный поиск и инварианты',
+    suggestedBlocks: [
+      { title: 'Входная диагностика', durationMin: 5, category: 'diagnostic' },
+      { title: 'Теоретический материал', durationMin: 12, category: 'theory' },
+      { title: 'Сократовский диалог', durationMin: 8, category: 'socratic' },
+      { title: 'Практика с указателями L и R', durationMin: 15, category: 'practice' },
       { title: 'Контроль понимания', durationMin: 5, category: 'check' },
     ],
   },
@@ -594,7 +639,7 @@ export function TeacherProvider({ children }: { children: React.ReactNode }) {
       const created: LessonScenario = {
         id: uid('scenario'),
         title: input.title.trim() || 'Новое занятие',
-        subject: input.subject ?? 'physics',
+        subject: input.subject ?? 'math',
         status: 'draft',
         sourceMaterialId: input.sourceMaterialId,
         createdAt: ts,
@@ -637,7 +682,7 @@ export function TeacherProvider({ children }: { children: React.ReactNode }) {
 
       return createScenario({
         title: suggestedTitle?.trim() || firstLine || 'План от методического ИИ',
-        subject: subject ?? 'cs',
+        subject: subject ?? 'math',
         blocks,
       });
     },

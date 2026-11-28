@@ -9,7 +9,7 @@ import {
   useChats,
 } from '../../src/context/ChatsContext';
 import { useRole } from '../../src/context/RoleContext';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { SubjectId } from '../../src/types/chat';
 
 const WEEKS_COUNT = 14;
@@ -42,7 +42,6 @@ const MONTHS_GENITIVE = [
   'ноября',
   'декабря',
 ];
-const SUBJECT_ORDER: SubjectId[] = ['physics', 'math', 'cs'];
 
 function pluralizeSteps(count: number): string {
   const mod10 = count % 10;
@@ -428,8 +427,8 @@ export default function ProgressScreen() {
             </View>
           </View>
           <Text style={styles.workspaceDesc}>
-            Откройте мастерскую преподавателя: конструктор занятий, личный
-            календарь и методический помощник.
+            Откройте мастерскую преподавателя «СоЗнание»: конструктор занятий,
+            личный календарь и методического помощника Крократа.
           </Text>
           <Pressable
             onPress={() => {

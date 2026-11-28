@@ -17,7 +17,7 @@ export function TeacherTopBar() {
           onLongPress={() => setApiSettingsOpen(true)}
           delayLongPress={600}
           hitSlop={8}
-          accessibilityLabel="эврика."
+          accessibilityLabel="СоЗнание"
           style={({ pressed }) => pressed && styles.pressed}
         >
           <EurekaLogo />

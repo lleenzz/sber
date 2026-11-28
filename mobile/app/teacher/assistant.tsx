@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatBubble } from '../../src/components/ChatBubble';
+import { KrokratMascot } from '../../src/components/KrokratMascot';
 import { useTeacher } from '../../src/context/TeacherContext';
 import {
   createSessionApi,
@@ -186,7 +187,7 @@ export default function TeacherAssistantScreen() {
       undefined,
       activeScenario.subject,
     );
-    router.push('/teacher/constructor');
+    router.push('/teacher/builder');
   };
 
   const subjectAccent = SUBJECT_META[activeScenario.subject].accent;
@@ -274,7 +275,7 @@ export default function TeacherAssistantScreen() {
               </View>
 
               <Pressable
-                onPress={() => router.push('/teacher/constructor')}
+                onPress={() => router.push('/teacher/builder')}
                 style={({ pressed }) => [
                   styles.toConstructorBtn,
                   pressed && styles.pressed,
@@ -323,12 +324,16 @@ export default function TeacherAssistantScreen() {
           ListFooterComponent={
             isInitializing || isSending ? (
               <View style={styles.thinkingRow}>
+                <View style={styles.thinkingHeader}>
+                  <KrokratMascot variant="think" size="avatar" />
+                  <Text style={styles.thinkingAuthor}>Крократ</Text>
+                </View>
                 <View style={styles.thinkingBubble}>
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <ActivityIndicator size="small" color={colors.brandPurple} />
                   <Text style={styles.thinkingText}>
                     {isInitializing
-                      ? 'Запускаю методического помощника...'
-                      : 'Готовлю план и идеи...'}
+                      ? 'Крократ подключается...'
+                      : 'Крократ готовит план...'}
                   </Text>
                 </View>
               </View>
@@ -612,6 +617,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
     alignItems: 'flex-start',
+    gap: spacing.xs,
+  },
+  thinkingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  thinkingAuthor: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brandPurpleDark,
   },
   thinkingBubble: {
     flexDirection: 'row',

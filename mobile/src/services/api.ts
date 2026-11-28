@@ -241,8 +241,8 @@ export function getErrorMessage(error: unknown): string {
 }
 
 export function mapSubjectToModule(subject: SubjectId): BackendModule {
-  if (subject === 'physics') return 'physics';
   if (subject === 'math') return 'linear-equations';
+  if (subject === 'physics') return 'physics';
   return 'binary-search';
 }
 
@@ -561,11 +561,11 @@ function buildBackendSummary(
   const fallbackConclusion =
     lastStudentText && lastStudentText.trim().length >= 8
       ? lastStudentText.trim()
-      : 'Задача успешно разобрана в диалоге с репетитором без прямых подсказок.';
+      : 'Задача успешно разобрана в диалоге с Крократом без прямых подсказок.';
 
   const resolvedMistakes: string[] = [
     lastTutorText
-      ? 'Итоговое решение сформулировано и подтверждено репетитором.'
+      ? 'Итоговое решение сформулировано и подтверждено Крократом.'
       : 'Последовательно пройдены все этапы сократовского разбора.',
   ];
   if (stuckCount > 0) {
