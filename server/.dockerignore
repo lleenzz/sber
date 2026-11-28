@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!requirements.txt
+!__init__.py
+!assessment.py
+!curriculum.py
+!dialogue.py
+!gigachat.py
+!main.py
+!binary_search.py
+!modules.py

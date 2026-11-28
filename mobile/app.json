@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Сократовский тутор",
+    "slug": "physics-tutor",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "light",
+    "ios": {"bundleIdentifier": "org.physics.tutor"},
+    "android": {
+      "package": "org.physics.tutor",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "plugins": ["expo-secure-store"]
+  }
+}

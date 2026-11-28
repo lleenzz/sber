@@ -1,0 +1,44 @@
+services:
+  tutor:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      GIGACHAT_AUTH_KEY: ${GIGACHAT_AUTH_KEY:?Set GIGACHAT_AUTH_KEY}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-GIGACHAT_API_PERS}
+      GIGACHAT_MODEL: ${GIGACHAT_MODEL:-GigaChat-2}
+      GIGACHAT_CA_BUNDLE: /run/tutor/gigachat.pem
+    volumes:
+      - tutor-data:/var/lib/tutor
+      - type: bind
+        source: ${GIGACHAT_CA_BUNDLE:?Set GIGACHAT_CA_BUNDLE to a PEM file on the host}
+        target: /run/tutor/gigachat.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 15s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      tutor:
+        condition: service_healthy
+    environment:
+      TUTOR_DOMAIN: ${TUTOR_DOMAIN:?Set TUTOR_DOMAIN to the public hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  tutor-data:
+  caddy-data:
+  caddy-config:
