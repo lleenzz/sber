@@ -1,0 +1,6 @@
+*
+!server/
+!server/*.py
+!server/requirements.txt
+!prompts/
+!prompts/*_prompt.md

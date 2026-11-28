@@ -5,16 +5,19 @@ import secrets
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from urllib.parse import unquote
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 
 from .assessment import Assessment, assess
 from .custom_tutor import custom_turn
 from .lecture import INTRO as LECTURE_INTRO, TASK as LECTURE_TASK, prepare_lecture
+from .materials import MAX_FILE_BYTES, MAX_MATERIALS, MaterialError, extract_material, material_context
 from .modules import MODULES
-from .dialogue import advance, current_step
+from .dialogue import advance, current_step, question
 
 
 def connect():
@@ -45,6 +48,19 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Сократовский тутор", lifespan=lifespan)
 
 
+class NewSession(BaseModel):
+    topic: str = Field(min_length=1, max_length=120)
+    category: str = Field(min_length=1, max_length=60)
+
+    @model_validator(mode="after")
+    def normalize(self):
+        self.topic = " ".join(self.topic.split())
+        self.category = " ".join(self.category.split())
+        if not self.topic or not self.category:
+            raise ValueError("Введите тему и категорию")
+        return self
+
+
 class Turn(BaseModel):
     request_id: str = Field(pattern=r"^[A-Za-z0-9-]{16,64}$")
     text: str = Field(default="", max_length=6000)
@@ -70,12 +86,24 @@ def load(conn, key):
         raise HTTPException(404, "Сессия не найдена")
     state = json.loads(row["state"])
     if "practice_index" not in state:
-        raise HTTPException(404, "Сессия относится к предыдущему учебному модулю")
+        module = state.get("module")
+        if "awaiting_task" not in state and module != "lecture":
+            raise HTTPException(404, "Сессия относится к предыдущему учебному модулю")
+        state.update(mastered={}, attempts={}, difficulties={}, practice_index=0, solution=None)
+        if module == "custom" and not state.get("awaiting_task"):
+            state["problem"] = state["task"]["description"]
     return state, row["revision"]
 
 
 def public(state):
     response = {key: state[key] for key in ("task", "messages", "complete", "solution")}
+    if state.get("category"):
+        response["category"] = state["category"]
+    if state.get("materials"):
+        response["materials"] = [
+            {"name": material["name"], "truncated": material["truncated"]}
+            for material in state["materials"]
+        ]
     if state.get("module") == "lecture":
         return response
     response["understanding"] = {
@@ -83,6 +111,7 @@ def public(state):
         "difficulties": sorted({difficulty for difficulty in state["difficulties"].values() if difficulty}),
     }
     if state.get("module") == "custom":
+        response["visible_progress"] = 100 if state["complete"] else state.get("visible_progress", 0)
         return response
     module = MODULES[state.get("module", "physics")]
     steps = [
@@ -117,12 +146,23 @@ def health():
 
 
 @app.post("/sessions", status_code=201, dependencies=[Depends(require_invitation)])
-def create_session(module: Literal["physics", "binary-search", "linear-equations", "lecture", "custom"] = "physics"):
+def create_session(
+    module: Literal["physics", "binary-search", "linear-equations", "lecture", "custom"] = "physics",
+    details: NewSession | None = None,
+):
     curriculum = MODULES.get(module)
     task, intro = (curriculum.TASK, next(iter(curriculum.SKILLS.values()))[1]) if curriculum else (LECTURE_TASK, LECTURE_INTRO)
     if module == "custom":
         task = {"title": "Своя задача", "description": "Разбор с тутором", "goal": "Реши задачу по шагам."}
         intro = "Введи условие своей задачи и расскажи, что уже удалось сделать."
+    if details:
+        if module not in {"custom", "lecture"}:
+            raise HTTPException(422, "Свою тему можно создать в свободном режиме")
+        task = {**task, "title": details.topic}
+        if module == "custom":
+            intro = "Что ты уже знаешь по своей теме или какую задачу хочешь разобрать?"
+        else:
+            intro = "Какой результат ты хочешь получить и для какой аудитории готовится занятие?"
     token = secrets.token_urlsafe(32)
     key = token_hash(f"Bearer {token}")
     state = {
@@ -136,6 +176,10 @@ def create_session(module: Literal["physics", "binary-search", "linear-equations
         "complete": False,
         "solution": None,
     }
+    if details:
+        state["category"] = details.category
+        if module == "custom":
+            state["problem"] = details.topic
     with closing(connect()) as conn, conn:
         conn.execute("INSERT INTO sessions(token_hash, state) VALUES (?, ?)", (key, json.dumps(state)))
     return {"token": token, "session": public(state)}
@@ -145,6 +189,65 @@ def create_session(module: Literal["physics", "binary-search", "linear-equations
 def get_session(authorization: str | None = Header(default=None)):
     with closing(connect()) as conn:
         return public(load(conn, token_hash(authorization))[0])
+
+
+def material_session(key: str):
+    with closing(connect()) as conn:
+        state, _ = load(conn, key)
+    if state.get("module") not in {"custom", "lecture"} or state["complete"]:
+        raise HTTPException(409, "Материал можно добавить в открытый чат со своей темой.")
+
+
+def save_material(key: str, name: str, content: bytes):
+    digest = hashlib.sha256(content).hexdigest()
+    with closing(connect()) as conn:
+        state, _ = load(conn, key)
+    if any(item["digest"] == digest for item in state.get("materials", [])):
+        return public(state)
+    if len(state.get("materials", [])) >= MAX_MATERIALS:
+        raise HTTPException(409, "В один чат можно добавить до пяти материалов.")
+    try:
+        text, truncated = extract_material(name, content)
+    except MaterialError as error:
+        raise HTTPException(422, str(error)) from error
+
+    with closing(connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        state, revision = load(conn, key)
+        materials = state.setdefault("materials", [])
+        if any(item["digest"] == digest for item in materials):
+            return public(state)
+        if state["complete"]:
+            raise HTTPException(409, "Этот чат уже завершён.")
+        if len(materials) >= MAX_MATERIALS:
+            raise HTTPException(409, "В один чат можно добавить до пяти материалов.")
+        materials.append({"digest": digest, "name": name, "text": text, "truncated": truncated})
+        conn.execute(
+            "UPDATE sessions SET state = ?, revision = ? WHERE token_hash = ?",
+            (json.dumps(state), revision + 1, key),
+        )
+        return public(state)
+
+
+@app.post("/session/materials", dependencies=[Depends(require_invitation)])
+async def add_material(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_document_name: str = Header(default="", max_length=2048),
+):
+    key = token_hash(authorization)
+    await run_in_threadpool(material_session, key)
+    name = unquote(x_document_name).replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not name or len(name) > 180 or not name.isprintable():
+        raise HTTPException(422, "Некорректное имя файла.")
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_FILE_BYTES:
+            raise HTTPException(413, "Файл превышает 10 МБ.")
+        content.extend(chunk)
+    if not content:
+        raise HTTPException(422, "Файл пуст.")
+    return await run_in_threadpool(save_material, key, name, bytes(content))
 
 
 @app.post("/session/turns", dependencies=[Depends(require_invitation)])
@@ -171,7 +274,11 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
             elif state.get("module") == "lecture":
                 if turn.simpler:
                     raise HTTPException(422, "Для подготовки к лекции введи запрос")
-                reply = prepare_lecture(turn.text, state["messages"][-12:])
+                reply = prepare_lecture(
+                    turn.text, state["messages"][-12:],
+                    topic=state["task"]["title"] if state.get("category") else "",
+                    materials=material_context(state.get("materials", []), state["task"]["title"], turn.text),
+                )
             else:
                 step = current_step(state)
                 assessment = Assessment()
@@ -184,7 +291,10 @@ def post_turn(turn: Turn, authorization: str | None = Header(default=None)):
                         turn.text, state["task"], step, state["messages"][-12:],
                         list(state["mastered"]), state.get("module", "physics"),
                     )
-                reply = advance(state, turn.text, turn.simpler, assessment)
+                if assessment is None:
+                    reply = question(state, step)
+                else:
+                    reply = advance(state, turn.text, turn.simpler, assessment)
             state["messages"].extend([
                 {"role": "student", "text": message, "request_id": turn.request_id},
                 {"role": "tutor", "text": reply},

@@ -1,5 +1,6 @@
 """GigaChat REST transport with cached OAuth credentials."""
 
+import logging
 import os
 import ssl
 import time
@@ -13,6 +14,8 @@ from dotenv import load_dotenv
 
 OAUTH_URL = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
 CHAT_URL = "https://api.giga.chat/v1/chat/completions"
+
+logger = logging.getLogger("uvicorn.error.gigachat")
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -56,25 +59,44 @@ class GigaChat:
             self._credentials = (key, scope)
             return self._token
 
-    def complete(self, key: str, messages: list[dict], schema: dict | None = None) -> str:
+    def complete(
+        self, key: str, messages: list[dict], schema: dict | None = None, *, max_tokens: int = 900,
+    ) -> str:
         scope = os.getenv("GIGACHAT_SCOPE") or "GIGACHAT_API_PERS"
         payload = {
             "model": os.getenv("GIGACHAT_MODEL") or "GigaChat-2",
             "messages": messages,
             "temperature": 0.1,
-            "max_tokens": 900,
-
+            "max_tokens": max_tokens,
         }
         if schema is not None:
             payload["response_format"] = {"type": "json_schema", "schema": schema, "strict": True}
-        client = self.client
-        token = self._access_token(client, key, scope)
-        response = client.post(CHAT_URL, headers={"Authorization": f"Bearer {token}"}, json=payload)
-        if response.status_code == 401:
-            token = self._access_token(client, key, scope, rejected=token)
+        started = time.monotonic()
+        status = "error"
+        usage = {}
+        try:
+            client = self.client
+            token = self._access_token(client, key, scope)
             response = client.post(CHAT_URL, headers={"Authorization": f"Bearer {token}"}, json=payload)
-        response.raise_for_status()
-        return response.json()["choices"][0]["message"]["content"]
+            if response.status_code == 401:
+                token = self._access_token(client, key, scope, rejected=token)
+                response = client.post(CHAT_URL, headers={"Authorization": f"Bearer {token}"}, json=payload)
+            response.raise_for_status()
+            result = response.json()
+            choice = result["choices"][0]
+            if isinstance(result.get("usage"), dict):
+                usage = result["usage"]
+            content = choice["message"]["content"]
+            if choice.get("finish_reason") == "length" or not isinstance(content, str):
+                raise ValueError("Incomplete GigaChat response")
+            status = "ok"
+            return content
+        finally:
+            logger.info(
+                "GigaChat model=%s status=%s duration_ms=%.0f prompt_tokens=%s completion_tokens=%s",
+                payload["model"], status, (time.monotonic() - started) * 1000,
+                usage.get("prompt_tokens"), usage.get("completion_tokens"),
+            )
 
 
 gigachat = GigaChat()
