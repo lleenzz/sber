@@ -13,10 +13,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatBubble } from '../../src/components/ChatBubble';
 import { KrokratMascot } from '../../src/components/KrokratMascot';
+import { KrokratTypingBubble } from '../../src/components/TypingDots';
 import { useTeacher } from '../../src/context/TeacherContext';
+import { useKeyboardChatFix } from '../../src/hooks/useKeyboardChatFix';
 import {
   createSessionApi,
   generateRequestId,
@@ -35,6 +37,7 @@ const QUICK_PROMPTS = [
 
 export default function TeacherAssistantScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { activeScenario, createScenarioFromAssistantReply } = useTeacher();
 
   const [session, setSession] = useState<ChatSession | null>(null);
@@ -50,6 +53,15 @@ export default function TeacherAssistantScreen() {
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const sessionRef = useRef<ChatSession | null>(null);
   const isSendingRef = useRef(false);
+
+  const scrollToBottom = useCallback((animated = true) => {
+    listRef.current?.scrollToEnd({ animated });
+  }, []);
+
+  const { isKeyboardOpen, androidExtraPadding, onRootLayout } =
+    useKeyboardChatFix({
+      onKeyboardShow: () => scrollToBottom(true),
+    });
 
   useEffect(() => {
     sessionRef.current = session;
@@ -85,10 +97,10 @@ export default function TeacherAssistantScreen() {
   useEffect(() => {
     if (!session?.messages.length && !isSending) return;
     const timer = setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: true });
+      scrollToBottom(true);
     }, 80);
     return () => clearTimeout(timer);
-  }, [isSending, session?.messages.length]);
+  }, [isSending, session?.messages.length, scrollToBottom]);
 
   const recommendations = useMemo(() => {
     const categories = new Set(activeScenario.blocks.map(b => b.category));
@@ -193,10 +205,18 @@ export default function TeacherAssistantScreen() {
   const subjectAccent = SUBJECT_META[activeScenario.subject].accent;
   const messages = session?.messages ?? [];
   const canSend = !isInitializing && !isSending && inputText.trim().length > 0;
+  const bottomSafePadding = isKeyboardOpen ? 0 : insets.bottom;
+  const kavEnabled =
+    Platform.OS === 'ios' ||
+    (Platform.OS === 'android' && androidExtraPadding === 0);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      {/* Sticky Header */}
+    <SafeAreaView
+      style={styles.safeArea}
+      edges={['top']}
+      onLayout={onRootLayout}
+    >
+      {/* Sticky Header with Krokrat avatar & name shown once */}
       <View style={styles.header}>
         <Pressable
           onPress={() => {
@@ -213,13 +233,17 @@ export default function TeacherAssistantScreen() {
           <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
         </Pressable>
 
+        <KrokratMascot variant="idea" pixelSize={34} />
+
         <View style={styles.headerTitleCol}>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            Методический помощник
+            Крократ · Методист
           </Text>
           <View style={styles.lecturePill}>
             <Ionicons name="easel-outline" size={12} color={colors.primary} />
-            <Text style={styles.lecturePillText}>Подготовка к лекции</Text>
+            <Text style={styles.lecturePillText} numberOfLines={1}>
+              Подготовка к лекции
+            </Text>
           </View>
         </View>
 
@@ -240,214 +264,230 @@ export default function TeacherAssistantScreen() {
 
       <KeyboardAvoidingView
         style={styles.flex}
+        enabled={kavEnabled}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
       >
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={item => item.id}
-          ListHeaderComponent={
-            <View style={styles.improveCard}>
-              <View style={styles.improveHeader}>
-                <View style={styles.improveIconBox}>
+        <View
+          style={[
+            styles.flex,
+            {
+              paddingBottom:
+                Platform.OS === 'android' && androidExtraPadding > 0
+                  ? androidExtraPadding
+                  : bottomSafePadding,
+            },
+          ]}
+        >
+          <FlatList
+            ref={listRef}
+            data={messages}
+            keyExtractor={item => item.id}
+            ListHeaderComponent={
+              <View style={styles.improveCard}>
+                <View style={styles.improveHeader}>
+                  <View style={styles.improveIconBox}>
+                    <Ionicons
+                      name="sparkles-outline"
+                      size={16}
+                      color={colors.lavenderText}
+                    />
+                  </View>
+                  <View style={styles.improveHeaderCol}>
+                    <Text style={styles.improveTitle}>Как улучшить занятие?</Text>
+                    <Text style={styles.improveSub} numberOfLines={1}>
+                      Сценарий: «{activeScenario.title}»
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.recList}>
+                  {recommendations.map((rec, idx) => (
+                    <View key={idx} style={styles.recRow}>
+                      <View style={styles.recDot} />
+                      <Text style={styles.recText}>{rec}</Text>
+                    </View>
+                  ))}
+                </View>
+
+                <Pressable
+                  onPress={() => router.push('/teacher/builder')}
+                  style={({ pressed }) => [
+                    styles.toConstructorBtn,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.toConstructorBtnText}>
+                    Перейти в конструктор
+                  </Text>
                   <Ionicons
-                    name="sparkles-outline"
-                    size={16}
-                    color={colors.lavenderText}
+                    name="chevron-forward"
+                    size={15}
+                    color={colors.primary}
                   />
-                </View>
-                <View style={styles.improveHeaderCol}>
-                  <Text style={styles.improveTitle}>Как улучшить занятие?</Text>
-                  <Text style={styles.improveSub} numberOfLines={1}>
-                    Сценарий: «{activeScenario.title}»
-                  </Text>
-                </View>
+                </Pressable>
               </View>
+            }
+            renderItem={({ item, index }) => {
+              const prev = index > 0 ? messages[index - 1] : undefined;
+              const next =
+                index + 1 < messages.length ? messages[index + 1] : undefined;
+              const showAvatar = !prev || prev.role !== item.role;
+              const isGroupedWithNext = Boolean(next && next.role === item.role);
+              const showTransfer =
+                item.role === 'tutor' && index > 0 && item.text.trim().length > 0;
 
-              <View style={styles.recList}>
-                {recommendations.map((rec, idx) => (
-                  <View key={idx} style={styles.recRow}>
-                    <View style={styles.recDot} />
-                    <Text style={styles.recText}>{rec}</Text>
-                  </View>
-                ))}
-              </View>
-
-              <Pressable
-                onPress={() => router.push('/teacher/builder')}
-                style={({ pressed }) => [
-                  styles.toConstructorBtn,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.toConstructorBtnText}>
-                  Перейти в конструктор
-                </Text>
-                <Ionicons
-                  name="chevron-forward"
-                  size={15}
-                  color={colors.primary}
+              return (
+                <View>
+                  <ChatBubble
+                    message={item}
+                    accentColor={subjectAccent}
+                    showAvatar={showAvatar}
+                    isGroupedWithNext={isGroupedWithNext && !showTransfer}
+                  />
+                  {showTransfer ? (
+                    <View style={styles.transferRow}>
+                      <Pressable
+                        onPress={() => handleTransferToConstructor(item.text)}
+                        style={({ pressed }) => [
+                          styles.transferBtn,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Ionicons
+                          name="layers-outline"
+                          size={15}
+                          color={colors.primary}
+                        />
+                        <Text style={styles.transferBtnText}>
+                          Перенести в конструктор
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            }}
+            ListFooterComponent={
+              isInitializing || isSending ? (
+                <KrokratTypingBubble
+                  label={isInitializing ? 'Подключается' : 'Готовит план'}
                 />
-              </Pressable>
-            </View>
-          }
-          renderItem={({ item, index }) => {
-            const showTransfer =
-              item.role === 'tutor' && index > 0 && item.text.trim().length > 0;
-            return (
-              <View>
-                <ChatBubble message={item} accentColor={subjectAccent} />
-                {showTransfer ? (
-                  <View style={styles.transferRow}>
-                    <Pressable
-                      onPress={() => handleTransferToConstructor(item.text)}
-                      style={({ pressed }) => [
-                        styles.transferBtn,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Ionicons
-                        name="layers-outline"
-                        size={15}
-                        color={colors.primary}
-                      />
-                      <Text style={styles.transferBtnText}>
-                        Перенести в конструктор
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-              </View>
-            );
-          }}
-          ListFooterComponent={
-            isInitializing || isSending ? (
-              <View style={styles.thinkingRow}>
-                <View style={styles.thinkingHeader}>
-                  <KrokratMascot variant="think" size="avatar" />
-                  <Text style={styles.thinkingAuthor}>Крократ</Text>
-                </View>
-                <View style={styles.thinkingBubble}>
-                  <ActivityIndicator size="small" color={colors.brandPurple} />
-                  <Text style={styles.thinkingText}>
-                    {isInitializing
-                      ? 'Крократ подключается...'
-                      : 'Крократ готовит план...'}
-                  </Text>
-                </View>
-              </View>
-            ) : null
-          }
-          contentContainerStyle={styles.messagesContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        />
-
-        {errorBanner ? (
-          <View style={styles.errorBanner}>
-            <View style={styles.errorTopRow}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={17}
-                color={colors.danger}
-              />
-              <Text style={styles.errorText}>{errorBanner.message}</Text>
-              <Pressable onPress={() => setErrorBanner(null)} hitSlop={8}>
-                <Ionicons name="close" size={17} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-            {errorBanner.failedText ? (
-              <View style={styles.errorActions}>
-                <Pressable
-                  onPress={() =>
-                    void sendPrompt(
-                      errorBanner.failedText!,
-                      errorBanner.requestId,
-                      true,
-                    )
-                  }
-                  disabled={isSending}
-                  style={styles.localFallbackBtn}
-                >
-                  <Text style={styles.localFallbackText}>Ответить локально</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() =>
-                    void sendPrompt(
-                      errorBanner.failedText!,
-                      errorBanner.requestId,
-                      false,
-                    )
-                  }
-                  disabled={isSending}
-                  style={styles.retryBtn}
-                >
-                  <Ionicons name="refresh" size={14} color={colors.onPrimary} />
-                  <Text style={styles.retryBtnText}>Повторить</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {/* Quick Prompts + Input Bar (without "Я в тупике") */}
-        <View style={styles.inputWrapper}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsRow}
+              ) : null
+            }
+            contentContainerStyle={styles.messagesContent}
+            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-          >
-            {QUICK_PROMPTS.map(prompt => (
-              <Pressable
-                key={prompt}
-                onPress={() => void sendPrompt(prompt)}
-                disabled={isInitializing || isSending}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.quickChipText}>{prompt}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+            keyboardDismissMode="interactive"
+            onContentSizeChange={() => scrollToBottom(false)}
+          />
 
-          <View style={styles.controlsRow}>
-            <View style={styles.inputBox}>
-              <TextInput
-                value={inputText}
-                onChangeText={setInputText}
-                placeholder="Опишите тему, аудиторию или этап занятия..."
-                placeholderTextColor={colors.textMuted}
-                multiline
-                maxLength={2000}
-                editable={!isInitializing}
-                style={styles.input}
-              />
-            </View>
-
-            <Pressable
-              onPress={() => void sendPrompt(inputText)}
-              disabled={!canSend}
-              style={({ pressed }) => [
-                styles.sendBtn,
-                canSend ? styles.sendBtnActive : styles.sendBtnDisabled,
-                pressed && canSend && styles.pressed,
-              ]}
-              accessibilityLabel="Отправить запрос"
-            >
-              {isSending ? (
-                <ActivityIndicator size="small" color={colors.onPrimary} />
-              ) : (
+          {errorBanner ? (
+            <View style={styles.errorBanner}>
+              <View style={styles.errorTopRow}>
                 <Ionicons
-                  name="arrow-up"
-                  size={18}
-                  color={canSend ? colors.onPrimary : colors.textMuted}
+                  name="cloud-offline-outline"
+                  size={17}
+                  color={colors.danger}
                 />
-              )}
-            </Pressable>
+                <Text style={styles.errorText}>{errorBanner.message}</Text>
+                <Pressable onPress={() => setErrorBanner(null)} hitSlop={8}>
+                  <Ionicons name="close" size={17} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              {errorBanner.failedText ? (
+                <View style={styles.errorActions}>
+                  <Pressable
+                    onPress={() =>
+                      void sendPrompt(
+                        errorBanner.failedText!,
+                        errorBanner.requestId,
+                        true,
+                      )
+                    }
+                    disabled={isSending}
+                    style={styles.localFallbackBtn}
+                  >
+                    <Text style={styles.localFallbackText}>Ответить локально</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      void sendPrompt(
+                        errorBanner.failedText!,
+                        errorBanner.requestId,
+                        false,
+                      )
+                    }
+                    disabled={isSending}
+                    style={styles.retryBtn}
+                  >
+                    <Ionicons name="refresh" size={14} color={colors.onPrimary} />
+                    <Text style={styles.retryBtnText}>Повторить</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Quick Prompts + Input Bar (without "Я в тупике") */}
+          <View style={styles.inputWrapper}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipsRow}
+              keyboardShouldPersistTaps="handled"
+            >
+              {QUICK_PROMPTS.map(prompt => (
+                <Pressable
+                  key={prompt}
+                  onPress={() => void sendPrompt(prompt)}
+                  disabled={isInitializing || isSending}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={styles.quickChipText}>{prompt}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={styles.controlsRow}>
+              <View style={styles.inputBox}>
+                <TextInput
+                  value={inputText}
+                  onChangeText={setInputText}
+                  placeholder="Опишите тему, аудиторию или этап занятия..."
+                  placeholderTextColor={colors.textMuted}
+                  multiline
+                  maxLength={2000}
+                  editable={!isInitializing}
+                  textAlignVertical="center"
+                  style={styles.input}
+                />
+              </View>
+
+              <Pressable
+                onPress={() => void sendPrompt(inputText)}
+                disabled={!canSend}
+                style={({ pressed }) => [
+                  styles.sendBtn,
+                  canSend ? styles.sendBtnActive : styles.sendBtnDisabled,
+                  pressed && canSend && styles.pressed,
+                ]}
+                accessibilityLabel="Отправить запрос"
+              >
+                {isSending ? (
+                  <ActivityIndicator size="small" color={colors.onPrimary} />
+                ) : (
+                  <Ionicons
+                    name="arrow-up"
+                    size={18}
+                    color={canSend ? colors.onPrimary : colors.textMuted}
+                  />
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -470,12 +510,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
   },
   backBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: radii.md,
     backgroundColor: colors.background,
     borderWidth: 1,
@@ -485,12 +525,14 @@ const styles = StyleSheet.create({
   },
   headerTitleCol: {
     flex: 1,
-    gap: 4,
+    minWidth: 0,
+    gap: 3,
   },
   headerTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.brandPurpleDark,
+    flexShrink: 1,
   },
   lecturePill: {
     flexDirection: 'row',
@@ -506,10 +548,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: colors.primary,
+    flexShrink: 1,
   },
   resetBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: radii.md,
     backgroundColor: colors.softButton,
     alignItems: 'center',
@@ -544,6 +587,7 @@ const styles = StyleSheet.create({
   },
   improveHeaderCol: {
     flex: 1,
+    minWidth: 0,
     gap: 1,
   },
   improveTitle: {
@@ -554,6 +598,7 @@ const styles = StyleSheet.create({
   improveSub: {
     fontSize: 12,
     color: colors.textSecondary,
+    flexShrink: 1,
   },
   recList: {
     gap: spacing.xs,
@@ -572,6 +617,7 @@ const styles = StyleSheet.create({
   },
   recText: {
     flex: 1,
+    flexShrink: 1,
     fontSize: 13,
     lineHeight: 18,
     color: colors.textSecondary,
@@ -592,7 +638,8 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   transferRow: {
-    paddingHorizontal: spacing.lg,
+    paddingLeft: spacing.lg + 30 + spacing.sm,
+    paddingRight: spacing.lg,
     marginTop: -spacing.xs,
     marginBottom: spacing.md,
     alignItems: 'flex-start',
@@ -612,39 +659,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: colors.primary,
-  },
-  thinkingRow: {
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    alignItems: 'flex-start',
-    gap: spacing.xs,
-  },
-  thinkingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  thinkingAuthor: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.brandPurpleDark,
-  },
-  thinkingBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.card,
-    borderBottomLeftRadius: 6,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  thinkingText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
+    flexShrink: 1,
   },
   errorBanner: {
     marginHorizontal: spacing.lg,
@@ -663,6 +678,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     flex: 1,
+    flexShrink: 1,
     fontSize: 12,
     lineHeight: 17,
     fontWeight: '600',
@@ -671,6 +687,7 @@ const styles = StyleSheet.create({
   errorActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   localFallbackBtn: {
@@ -727,12 +744,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
   },
   inputBox: {
     flex: 1,
+    minWidth: 0,
     minHeight: 42,
-    maxHeight: 112,
+    maxHeight: 118,
     backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.md,
     borderWidth: 1,
@@ -743,6 +761,8 @@ const styles = StyleSheet.create({
   input: {
     color: colors.textPrimary,
     fontSize: 15,
+    lineHeight: 20,
+    maxHeight: 110,
     paddingVertical: spacing.sm,
   },
   sendBtn: {

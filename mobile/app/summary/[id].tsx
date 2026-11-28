@@ -17,7 +17,7 @@ export default function SummaryScreen() {
 
   if (!session || !session.summary) {
     return (
-      <SafeAreaView style={styles.emptyContainer}>
+      <SafeAreaView style={styles.emptyContainer} edges={['top', 'bottom']}>
         <Ionicons name="document-outline" size={36} color={colors.textMuted} />
         <Text style={styles.emptyTitle}>Сводка разбора пока недоступна</Text>
         <Pressable
@@ -219,6 +219,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   cardTitle: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '700',
     color: colors.textPrimary,

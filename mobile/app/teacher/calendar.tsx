@@ -547,6 +547,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   sectionTitle: {
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
@@ -613,6 +614,7 @@ const styles = StyleSheet.create({
   },
   eventBody: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   eventTopRow: {
@@ -646,6 +648,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   eventTitleDone: {
     textDecorationLine: 'line-through',

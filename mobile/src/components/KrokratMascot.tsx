@@ -9,7 +9,13 @@ import {
 } from 'react-native';
 import { colors, radii } from '../theme/tokens';
 
-export type KrokratVariant = 'wave' | 'celebrate' | 'think';
+export type KrokratVariant =
+  | 'wave'
+  | 'celebrate'
+  | 'think'
+  | 'avatar'
+  | 'idea'
+  | 'purple';
 export type KrokratSize = 'avatar' | 'card' | 'hero';
 
 interface KrokratMascotProps {
@@ -22,19 +28,31 @@ interface KrokratMascotProps {
 
 const MASCOT_ASSETS: Record<
   KrokratVariant,
-  { source: ImageSourcePropType; isTransparentPng: boolean }
+  { source: ImageSourcePropType; mode: 'cover-portrait' | 'framed-card' }
 > = {
   wave: {
     source: require('../../assets/mascot/krokrat-wave.jpg'),
-    isTransparentPng: false,
+    mode: 'framed-card',
   },
   celebrate: {
     source: require('../../assets/mascot/krokrat-celebrate.jpg'),
-    isTransparentPng: false,
+    mode: 'framed-card',
   },
   think: {
     source: require('../../assets/mascot/krokrat-think.jpg'),
-    isTransparentPng: false,
+    mode: 'cover-portrait',
+  },
+  avatar: {
+    source: require('../../assets/mascot/krokrat-avatar.png'),
+    mode: 'cover-portrait',
+  },
+  idea: {
+    source: require('../../assets/mascot/krokrat-idea.png'),
+    mode: 'cover-portrait',
+  },
+  purple: {
+    source: require('../../assets/mascot/krokrat-purple.png'),
+    mode: 'cover-portrait',
   },
 };
 
@@ -57,15 +75,19 @@ export function KrokratMascot({
   const dimension = pixelSize ?? SIZE_MAP[size];
   const asset = MASCOT_ASSETS[variant];
 
-  if (variant === 'think') {
-    const borderRadius = size === 'avatar' ? 999 : radii.card;
+  if (asset.mode === 'cover-portrait') {
+    const borderRadius =
+      size === 'avatar' || pixelSize !== undefined ? 999 : radii.card;
+    const isPurpleAccent = variant === 'purple';
+
     return (
       <View
         accessible
         accessibilityRole="image"
         accessibilityLabel={accessibilityLabel}
         style={[
-          styles.thinkWrap,
+          styles.portraitWrap,
+          isPurpleAccent && styles.purpleWrap,
           {
             width: dimension,
             height: dimension,
@@ -78,23 +100,6 @@ export function KrokratMascot({
           source={asset.source}
           style={styles.fullImage}
           resizeMode="cover"
-        />
-      </View>
-    );
-  }
-
-  if (asset.isTransparentPng) {
-    return (
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={accessibilityLabel}
-        style={[{ width: dimension, height: dimension }, style]}
-      >
-        <Image
-          source={asset.source}
-          style={styles.fullImage}
-          resizeMode="contain"
         />
       </View>
     );
@@ -130,10 +135,14 @@ export function KrokratMascot({
 }
 
 const styles = StyleSheet.create({
-  thinkWrap: {
+  portraitWrap: {
     overflow: 'hidden',
     backgroundColor: colors.brandLavenderSurface,
     borderWidth: 1.5,
+    borderColor: colors.brandLavender,
+  },
+  purpleWrap: {
+    backgroundColor: colors.brandPurple,
     borderColor: colors.brandLavender,
   },
   framedWrap: {

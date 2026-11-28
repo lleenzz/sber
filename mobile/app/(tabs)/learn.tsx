@@ -537,8 +537,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   sectionTitle: {
+    flexShrink: 1,
     fontSize: 17,
     fontWeight: '700',
     color: colors.textPrimary,
@@ -571,16 +573,19 @@ const styles = StyleSheet.create({
   },
   moduleInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   moduleTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   moduleSub: {
     fontSize: 12,
     color: colors.textSecondary,
+    flexShrink: 1,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -611,11 +616,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   subjectBadge: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radii.pill,
+    flexShrink: 1,
   },
   subjectBadgeText: {
     fontSize: 11,
@@ -643,8 +650,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   progressLabel: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
     color: colors.textSecondary,
@@ -685,6 +695,7 @@ const styles = StyleSheet.create({
   },
   mistakesInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   mistakesTitle: {

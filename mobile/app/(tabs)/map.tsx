@@ -380,6 +380,9 @@ export default function KnowledgeMapScreen() {
                 ]}
               >
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
                   style={[
                     styles.subjectChipText,
                     active && styles.subjectChipTextActive,
@@ -589,18 +592,20 @@ const styles = StyleSheet.create({
   subjectChip: {
     flex: 1,
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
     borderRadius: radii.chip,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   subjectChipActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   subjectChipText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
     color: colors.textSecondary,
   },
@@ -623,6 +628,7 @@ const styles = StyleSheet.create({
   },
   masteryTitleCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   eyebrow: {
@@ -630,11 +636,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textEyebrow,
     letterSpacing: 0.9,
+    flexShrink: 1,
   },
   cardTitle: {
     fontSize: 17,
     fontWeight: '700',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   masteryPct: {
     fontSize: 22,
@@ -696,6 +704,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   statusBadge: {
     paddingHorizontal: spacing.md,

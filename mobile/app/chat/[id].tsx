@@ -1,8 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -11,13 +10,15 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChatBubble } from '../../src/components/ChatBubble';
 import { ChatInputBar } from '../../src/components/ChatInputBar';
 import { KrokratMascot } from '../../src/components/KrokratMascot';
 import { StepProgressBar } from '../../src/components/StepProgressBar';
 import { TaskConditionModal } from '../../src/components/TaskConditionModal';
+import { KrokratTypingBubble } from '../../src/components/TypingDots';
 import { useChats } from '../../src/context/ChatsContext';
+import { useKeyboardChatFix } from '../../src/hooks/useKeyboardChatFix';
 import { buildGreetingText } from '../../src/services/mockApi';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
 import type { ChatMessage, MessageAttachment } from '../../src/types/chat';
@@ -31,6 +32,7 @@ function formatSessionTimer(totalSeconds: number): string {
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     getChat,
     sendMessage,
@@ -51,6 +53,15 @@ export default function ChatScreen() {
     text: string;
   } | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  const scrollToBottom = useCallback((animated = true) => {
+    listRef.current?.scrollToEnd({ animated });
+  }, []);
+
+  const { isKeyboardOpen, androidExtraPadding, onRootLayout } =
+    useKeyboardChatFix({
+      onKeyboardShow: () => scrollToBottom(true),
+    });
 
   const restoredDraft = useMemo(() => {
     if (!sessionError || sessionError.failedInput.isStuck) return null;
@@ -78,14 +89,17 @@ export default function ChatScreen() {
   useEffect(() => {
     if (!session?.messages.length && !isSending) return;
     const timer = setTimeout(() => {
-      listRef.current?.scrollToEnd({ animated: true });
+      scrollToBottom(true);
     }, 80);
     return () => clearTimeout(timer);
-  }, [session?.messages.length, isSending]);
+  }, [session?.messages.length, isSending, scrollToBottom]);
 
   if (!session) {
     return (
-      <SafeAreaView style={styles.missingContainer}>
+      <SafeAreaView
+        style={styles.missingContainer}
+        edges={['top', 'bottom']}
+      >
         <Ionicons name="alert-circle-outline" size={36} color={colors.textMuted} />
         <Text style={styles.missingTitle}>Чат не найден</Text>
         <Pressable style={styles.backHomeBtn} onPress={() => router.replace('/')}>
@@ -99,6 +113,11 @@ export default function ChatScreen() {
   const showWelcomeCard =
     session.module !== 'lecture' &&
     (session.messages.length === 0 || Boolean(session.awaitingTask));
+
+  const bottomSafePadding = isKeyboardOpen ? 0 : insets.bottom;
+  const kavEnabled =
+    Platform.OS === 'ios' ||
+    (Platform.OS === 'android' && androidExtraPadding === 0);
 
   const handleSend = async (text: string, attachment?: MessageAttachment) => {
     const res = await sendMessage({
@@ -141,8 +160,12 @@ export default function ChatScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      {/* Sticky Header */}
+    <SafeAreaView
+      style={styles.safeArea}
+      edges={['top']}
+      onLayout={onRootLayout}
+    >
+      {/* Sticky Header with Krokrat avatar & name shown once */}
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
           <Pressable
@@ -154,10 +177,19 @@ export default function ChatScreen() {
             <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
           </Pressable>
 
+          <KrokratMascot variant="purple" pixelSize={34} />
+
           <View style={styles.headerTitleCol}>
             <View style={styles.titleMetaRow}>
-              <Text style={[styles.subjectText, { color: subjectMeta.accent }]}>
-                {subjectMeta.label}
+              <Text style={styles.krokratHeaderName} numberOfLines={1}>
+                Крократ
+              </Text>
+              <Text style={styles.metaDot}>·</Text>
+              <Text
+                style={[styles.subjectText, { color: subjectMeta.accent }]}
+                numberOfLines={1}
+              >
+                {subjectMeta.shortLabel}
               </Text>
             </View>
             <Text style={styles.headerTitle} numberOfLines={1}>
@@ -166,7 +198,7 @@ export default function ChatScreen() {
           </View>
 
           <View style={styles.timerPill}>
-            <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
+            <Ionicons name="time-outline" size={12} color={colors.textSecondary} />
             <Text style={styles.timerText}>{formatSessionTimer(elapsedSeconds)}</Text>
           </View>
 
@@ -179,10 +211,12 @@ export default function ChatScreen() {
           >
             <Ionicons
               name="document-text-outline"
-              size={15}
+              size={14}
               color={colors.primary}
             />
-            <Text style={styles.conditionBtnText}>Условие</Text>
+            <Text style={styles.conditionBtnText} numberOfLines={1}>
+              Условие
+            </Text>
           </Pressable>
         </View>
 
@@ -208,124 +242,142 @@ export default function ChatScreen() {
 
       <KeyboardAvoidingView
         style={styles.flex}
+        enabled={kavEnabled}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
       >
-        <FlatList
-          ref={listRef}
-          data={session.messages}
-          keyExtractor={item => item.id}
-          ListHeaderComponent={
-            showWelcomeCard ? (
-              <View style={styles.welcomeCard}>
-                <KrokratMascot variant="wave" size="card" />
-                <View style={styles.welcomeBody}>
-                  <View style={styles.welcomeBadge}>
-                    <Text style={styles.welcomeBadgeText}>
-                      Привет! Я Крократ
+        <View
+          style={[
+            styles.flex,
+            {
+              paddingBottom:
+                Platform.OS === 'android' && androidExtraPadding > 0
+                  ? androidExtraPadding
+                  : bottomSafePadding,
+            },
+          ]}
+        >
+          <FlatList
+            ref={listRef}
+            data={session.messages}
+            keyExtractor={item => item.id}
+            ListHeaderComponent={
+              showWelcomeCard ? (
+                <View style={styles.welcomeCard}>
+                  <KrokratMascot variant="wave" size="card" />
+                  <View style={styles.welcomeBody}>
+                    <View style={styles.welcomeBadge}>
+                      <Text style={styles.welcomeBadgeText}>
+                        Привет! Я Крократ
+                      </Text>
+                    </View>
+                    <Text style={styles.welcomeText}>
+                      {session.messages.length === 0
+                        ? buildGreetingText(session.subject)
+                        : `Отправь условие задачи по предмету «${subjectMeta.label}» текстом, фото или файлом (.pdf / .txt) — разберём шаг за шагом.`}
                     </Text>
                   </View>
-                  <Text style={styles.welcomeText}>
-                    {session.messages.length === 0
-                      ? buildGreetingText(session.subject)
-                      : `Отправь условие задачи по предмету «${subjectMeta.label}» текстом, фото или файлом (.pdf / .txt) — разберём шаг за шагом.`}
-                  </Text>
                 </View>
-              </View>
-            ) : null
-          }
-          renderItem={({ item }) => (
-            <ChatBubble message={item} accentColor={subjectMeta.accent} />
-          )}
-          ListFooterComponent={
-            isSending ? (
-              <View style={styles.thinkingRow}>
-                <View style={styles.thinkingHeader}>
-                  <KrokratMascot variant="think" size="avatar" />
-                  <Text style={styles.thinkingAuthor}>Крократ</Text>
-                </View>
-                <View style={styles.thinkingBubble}>
-                  <ActivityIndicator size="small" color={colors.brandPurple} />
-                  <Text style={styles.thinkingText}>Крократ думает...</Text>
-                </View>
-              </View>
-            ) : null
-          }
-          contentContainerStyle={styles.messagesContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        />
+              ) : null
+            }
+            renderItem={({ item, index }) => {
+              const prev = index > 0 ? session.messages[index - 1] : undefined;
+              const next =
+                index + 1 < session.messages.length
+                  ? session.messages[index + 1]
+                  : undefined;
+              const showAvatar = !prev || prev.role !== item.role;
+              const isGroupedWithNext = Boolean(next && next.role === item.role);
+              return (
+                <ChatBubble
+                  message={item}
+                  accentColor={subjectMeta.accent}
+                  showAvatar={showAvatar}
+                  isGroupedWithNext={isGroupedWithNext}
+                />
+              );
+            }}
+            ListFooterComponent={
+              isSending ? <KrokratTypingBubble label="Думает" /> : null
+            }
+            contentContainerStyle={styles.messagesContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            onContentSizeChange={() => scrollToBottom(false)}
+          />
 
-        {sessionError && !session.isCompleted ? (
-          <View style={styles.errorBanner}>
-            <View style={styles.errorTopRow}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={18}
-                color={colors.danger}
-                style={styles.errorIcon}
-              />
-              <Text style={styles.errorText}>{sessionError.message}</Text>
-              <Pressable
-                onPress={() => clearSessionError(session.id)}
-                hitSlop={8}
-                accessibilityLabel="Скрыть ошибку"
-              >
-                <Ionicons name="close" size={18} color={colors.textSecondary} />
-              </Pressable>
+          {sessionError && !session.isCompleted ? (
+            <View style={styles.errorBanner}>
+              <View style={styles.errorTopRow}>
+                <Ionicons
+                  name="cloud-offline-outline"
+                  size={18}
+                  color={colors.danger}
+                  style={styles.errorIcon}
+                />
+                <Text style={styles.errorText}>{sessionError.message}</Text>
+                <Pressable
+                  onPress={() => clearSessionError(session.id)}
+                  hitSlop={8}
+                  accessibilityLabel="Скрыть ошибку"
+                >
+                  <Ionicons name="close" size={18} color={colors.textSecondary} />
+                </Pressable>
+              </View>
+              <View style={styles.errorActions}>
+                <Pressable
+                  onPress={handleRetry}
+                  disabled={isSending}
+                  style={({ pressed }) => [
+                    styles.retryBtn,
+                    isSending && styles.retryBtnDisabled,
+                    pressed && !isSending && styles.pressed,
+                  ]}
+                >
+                  <Ionicons name="refresh" size={14} color={colors.onPrimary} />
+                  <Text style={styles.retryBtnText}>Повторить</Text>
+                </Pressable>
+              </View>
             </View>
-            <View style={styles.errorActions}>
+          ) : null}
+
+          {session.isCompleted ? (
+            <View style={styles.completedBar}>
               <Pressable
-                onPress={handleRetry}
-                disabled={isSending}
+                onPress={() => router.push(`/summary/${session.id}`)}
                 style={({ pressed }) => [
-                  styles.retryBtn,
-                  isSending && styles.retryBtnDisabled,
-                  pressed && !isSending && styles.pressed,
+                  styles.summaryBtn,
+                  pressed && styles.pressed,
                 ]}
               >
-                <Ionicons name="refresh" size={14} color={colors.onPrimary} />
-                <Text style={styles.retryBtnText}>Повторить</Text>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={18}
+                  color={colors.onPrimary}
+                />
+                <Text style={styles.summaryBtnText}>
+                  Открыть итоги разбора
+                </Text>
               </Pressable>
             </View>
-          </View>
-        ) : null}
-
-        {session.isCompleted ? (
-          <View style={styles.completedBar}>
-            <Pressable
-              onPress={() => router.push(`/summary/${session.id}`)}
-              style={({ pressed }) => [
-                styles.summaryBtn,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons
-                name="checkmark-circle"
-                size={18}
-                color={colors.onPrimary}
-              />
-              <Text style={styles.summaryBtnText}>
-                Открыть итоги разбора
-              </Text>
-            </Pressable>
-          </View>
-        ) : (
-          <ChatInputBar
-            subject={session.subject}
-            isSending={isSending}
-            hasTaskCondition={
-              !session.awaitingTask && Boolean(session.taskCondition)
-            }
-            stuckDisabled={
-              Boolean(session.awaitingTask) || session.module === 'lecture'
-            }
-            restoredDraft={restoredDraft}
-            clearDraftOnSuccess={clearDraftOnSuccess}
-            onSend={handleSend}
-            onStuck={handleStuck}
-          />
-        )}
+          ) : (
+            <ChatInputBar
+              subject={session.subject}
+              isSending={isSending}
+              hasTaskCondition={
+                !session.awaitingTask && Boolean(session.taskCondition)
+              }
+              stuckDisabled={
+                Boolean(session.awaitingTask) || session.module === 'lecture'
+              }
+              restoredDraft={restoredDraft}
+              clearDraftOnSuccess={clearDraftOnSuccess}
+              onSend={handleSend}
+              onStuck={handleStuck}
+            />
+          )}
+        </View>
       </KeyboardAvoidingView>
 
       <TaskConditionModal
@@ -351,7 +403,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingTop: spacing.sm,
     paddingBottom: spacing.md,
     gap: spacing.md,
@@ -362,8 +414,8 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   backBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: radii.md,
     backgroundColor: colors.background,
     borderWidth: 1,
@@ -373,36 +425,49 @@ const styles = StyleSheet.create({
   },
   headerTitleCol: {
     flex: 1,
+    minWidth: 0,
   },
   titleMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 4,
   },
-  subjectText: {
+  krokratHeaderName: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.brandPurpleDark,
+  },
+  metaDot: {
     fontSize: 11,
     fontWeight: '700',
+    color: colors.textMuted,
+  },
+  subjectText: {
+    fontSize: 10.5,
+    fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+    flexShrink: 1,
   },
   headerTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   timerPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
     borderRadius: radii.pill,
   },
   timerText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: colors.textSecondary,
     fontVariant: ['tabular-nums'],
@@ -410,10 +475,10 @@ const styles = StyleSheet.create({
   conditionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 4,
     backgroundColor: colors.mintBg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 7,
     borderRadius: radii.md,
   },
   conditionBtnText: {
@@ -435,6 +500,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.primary,
+    flexShrink: 1,
   },
   pressed: {
     opacity: 0.78,
@@ -457,6 +523,7 @@ const styles = StyleSheet.create({
   },
   welcomeBody: {
     flex: 1,
+    minWidth: 0,
     gap: spacing.xs,
   },
   welcomeBadge: {
@@ -477,39 +544,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: colors.textPrimary,
-  },
-  thinkingRow: {
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    alignItems: 'flex-start',
-    gap: spacing.xs,
-  },
-  thinkingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  thinkingAuthor: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.brandPurpleDark,
-  },
-  thinkingBubble: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.card,
-    borderBottomLeftRadius: 6,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  thinkingText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
+    flexShrink: 1,
   },
   errorBanner: {
     marginHorizontal: spacing.md,
@@ -531,6 +566,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     flex: 1,
+    flexShrink: 1,
     fontSize: 13,
     lineHeight: 18,
     color: colors.antiCheatText,

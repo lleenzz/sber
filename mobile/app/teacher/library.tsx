@@ -373,8 +373,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   sectionTitle: {
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
@@ -413,22 +415,26 @@ const styles = StyleSheet.create({
   },
   scenarioInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   scenarioTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   scenarioMeta: {
     fontSize: 12,
     color: colors.textSecondary,
+    flexShrink: 1,
   },
   deleteIconBtn: {
     padding: spacing.xs,
   },
   scenarioFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
@@ -449,6 +455,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.primary,
+    flexShrink: 1,
   },
   materialDesc: {
     fontSize: 13,
@@ -466,6 +473,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   materialBtnText: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontSize: 13,
     fontWeight: '700',
     color: colors.primary,

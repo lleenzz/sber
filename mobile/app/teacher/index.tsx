@@ -288,6 +288,7 @@ const styles = StyleSheet.create({
   },
   editorialTextCol: {
     flex: 1,
+    minWidth: 0,
     gap: spacing.xs,
   },
   eyebrow: {
@@ -362,11 +363,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   sectionHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
   sectionTitle: {
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
@@ -450,6 +454,7 @@ const styles = StyleSheet.create({
   },
   scenarioBody: {
     flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   scenarioTopRow: {

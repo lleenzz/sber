@@ -272,6 +272,9 @@ export default function TeacherConstructorScreen() {
                   ]}
                 >
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
                     style={[
                       styles.subjectChipText,
                       selected && styles.subjectChipTextActive,
@@ -702,12 +705,14 @@ const styles = StyleSheet.create({
   },
   headerTopRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
   screenTitle: {
-    fontSize: 28,
+    flexShrink: 1,
+    fontSize: 26,
     fontWeight: '800',
     color: colors.textPrimary,
     letterSpacing: -0.7,
@@ -801,11 +806,13 @@ const styles = StyleSheet.create({
   subjectChip: {
     flex: 1,
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
     borderRadius: radii.chip,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   subjectChipActive: {
     backgroundColor: colors.primary,
@@ -882,16 +889,19 @@ const styles = StyleSheet.create({
   },
   blockBody: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   blockTitle: {
     fontSize: 14,
     fontWeight: '700',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   blockSub: {
     fontSize: 12,
     color: colors.textSecondary,
+    flexShrink: 1,
   },
   reorderCol: {
     flexDirection: 'row',
@@ -970,6 +980,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   savedToastText: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     color: colors.primary,
@@ -1035,6 +1047,7 @@ const styles = StyleSheet.create({
   },
   previewHeaderCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   previewEyebrow: {

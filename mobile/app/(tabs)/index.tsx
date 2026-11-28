@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +17,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiSettingsModal } from '../../src/components/ApiSettingsModal';
 import { EurekaLogo } from '../../src/components/EurekaLogo';
 import { KrokratMascot } from '../../src/components/KrokratMascot';
+import {
+  applyMathSymbolInsert,
+  MathKeyboardBar,
+  type MathSymbolKey,
+  type TextSelectionRange,
+} from '../../src/components/MathKeyboardBar';
 import {
   addDays,
   toLocalDateKey,
@@ -98,6 +104,45 @@ export default function HomeTabScreen() {
     origin: 'hero' | 'card';
   } | null>(null);
   const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
+  const [mathBarOpen, setMathBarOpen] = useState(false);
+  const [controlledSelection, setControlledSelection] = useState<
+    TextSelectionRange | undefined
+  >(undefined);
+
+  const taskInputRef = useRef<TextInput>(null);
+  const selectionRef = useRef<TextSelectionRange>({ start: 0, end: 0 });
+  const selectionResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (selectionResetTimerRef.current) {
+        clearTimeout(selectionResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectMathSymbol = (item: MathSymbolKey) => {
+    const { nextText, nextCursor } = applyMathSymbolInsert(
+      taskText,
+      selectionRef.current,
+      item,
+    );
+    const nextSel = { start: nextCursor, end: nextCursor };
+    selectionRef.current = nextSel;
+    setTaskText(nextText);
+    setControlledSelection(nextSel);
+
+    if (selectionResetTimerRef.current) {
+      clearTimeout(selectionResetTimerRef.current);
+    }
+    selectionResetTimerRef.current = setTimeout(() => {
+      setControlledSelection(undefined);
+    }, 50);
+
+    taskInputRef.current?.focus();
+  };
 
   const activeSubjectMeta = SUBJECT_META[subject];
   const hasDraftTask = taskText.trim().length > 0 || Boolean(attachment);
@@ -413,7 +458,41 @@ export default function HomeTabScreen() {
 
         {/* Quick Task Breakdown Card */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Разобрать свою задачу</Text>
+          <View style={styles.cardHeaderRow}>
+            <Text style={styles.cardTitle}>Разобрать свою задачу</Text>
+            <Pressable
+              onPress={() => setMathBarOpen(prev => !prev)}
+              {...(Platform.OS === 'web'
+                ? ({
+                    onMouseDown: (e: { preventDefault: () => void }) =>
+                      e.preventDefault(),
+                  } as Record<string, unknown>)
+                : {})}
+              style={({ pressed }) => [
+                styles.fxToggleBtn,
+                mathBarOpen && styles.fxToggleBtnActive,
+                pressed && styles.pressed,
+              ]}
+              accessibilityLabel="Панель математических символов"
+            >
+              <Text
+                style={[
+                  styles.fxToggleBadge,
+                  mathBarOpen && styles.fxToggleBadgeActive,
+                ]}
+              >
+                fx
+              </Text>
+              <Text
+                style={[
+                  styles.fxToggleLabel,
+                  mathBarOpen && styles.fxToggleLabelActive,
+                ]}
+              >
+                Символы
+              </Text>
+            </Pressable>
+          </View>
 
           <View style={styles.subjectsRow}>
             {SUBJECTS.map(id => {
@@ -429,6 +508,9 @@ export default function HomeTabScreen() {
                   ]}
                 >
                   <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
                     style={[
                       styles.subjectChipText,
                       selected && styles.subjectChipTextActive,
@@ -441,9 +523,28 @@ export default function HomeTabScreen() {
             })}
           </View>
 
+          {mathBarOpen ? (
+            <View style={styles.cardMathBarWrap}>
+              <MathKeyboardBar
+                visible={mathBarOpen}
+                onSelectSymbol={handleSelectMathSymbol}
+              />
+            </View>
+          ) : null}
+
           <TextInput
+            ref={taskInputRef}
             value={taskText}
-            onChangeText={setTaskText}
+            onChangeText={next => {
+              setTaskText(next);
+              if (next.length === 0) {
+                selectionRef.current = { start: 0, end: 0 };
+              }
+            }}
+            onSelectionChange={e => {
+              selectionRef.current = e.nativeEvent.selection;
+            }}
+            selection={controlledSelection}
             placeholder={`Введи условие задачи по предмету «${activeSubjectMeta.label}»...`}
             placeholderTextColor={colors.textMuted}
             multiline
@@ -662,6 +763,7 @@ const styles = StyleSheet.create({
   },
   editorialTextCol: {
     flex: 1,
+    minWidth: 0,
     gap: spacing.xs,
   },
   eyebrow: {
@@ -676,6 +778,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     letterSpacing: -1,
     lineHeight: 36,
+    flexShrink: 1,
   },
   headlineDot: {
     color: colors.progressFill,
@@ -684,6 +787,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.textSecondary,
     lineHeight: 20,
+    flexShrink: 1,
   },
   heroCard: {
     backgroundColor: colors.heroBg,
@@ -702,6 +806,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.heroTextMuted,
     letterSpacing: 0.9,
+    flexShrink: 1,
   },
   heroSubjectPill: {
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
@@ -733,8 +838,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
   },
   heroProgressLabel: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '600',
     color: colors.heroTextMuted,
@@ -780,11 +888,53 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
   cardTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
     letterSpacing: -0.2,
+    flexShrink: 1,
+  },
+  fxToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  fxToggleBtnActive: {
+    backgroundColor: colors.brandLavenderSurface,
+    borderColor: colors.brandLavender,
+  },
+  fxToggleBadge: {
+    fontSize: 12,
+    fontWeight: '800',
+    fontStyle: 'italic',
+    color: colors.brandPurple,
+  },
+  fxToggleBadgeActive: {
+    color: colors.brandPurpleDark,
+  },
+  fxToggleLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  fxToggleLabelActive: {
+    color: colors.brandPurpleDark,
+  },
+  cardMathBarWrap: {
+    marginHorizontal: -spacing.lg,
   },
   subjectsRow: {
     flexDirection: 'row',
@@ -793,18 +943,20 @@ const styles = StyleSheet.create({
   subjectChip: {
     flex: 1,
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
     borderRadius: radii.chip,
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   subjectChipActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   subjectChipText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
     color: colors.textSecondary,
   },
@@ -841,6 +993,7 @@ const styles = StyleSheet.create({
   },
   previewName: {
     flex: 1,
+    flexShrink: 1,
     fontSize: 13,
     color: colors.textPrimary,
   },
@@ -859,11 +1012,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
   },
   attachBtnText: {
     fontSize: 13,
     fontWeight: '600',
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   actionsRow: {
     flexDirection: 'row',
@@ -876,6 +1031,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderRadius: radii.md,
     paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
   },
   primaryBtnDisabled: {
     backgroundColor: colors.elevated,
@@ -895,6 +1051,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.softButton,
     borderRadius: radii.md,
     paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
   },
   softBtnText: {
     fontSize: 14,

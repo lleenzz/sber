@@ -423,14 +423,17 @@ const styles = StyleSheet.create({
   },
   identityInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
   identityTitleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.sm,
   },
   identityTitle: {
+    flexShrink: 1,
     fontSize: 18,
     fontWeight: '800',
     color: colors.textPrimary,
@@ -507,6 +510,7 @@ const styles = StyleSheet.create({
   },
   menuTextCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   menuTitle: {
@@ -565,11 +569,13 @@ const styles = StyleSheet.create({
   },
   modalTitleGroup: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
   modalTitle: {
+    flexShrink: 1,
     fontSize: 17,
     fontWeight: '700',
     color: colors.textPrimary,

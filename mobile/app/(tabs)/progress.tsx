@@ -518,13 +518,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   cardTitleGroup: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
   cardTitle: {
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
@@ -619,6 +623,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   selectedDateText: {
+    flexShrink: 1,
     fontSize: 12,
     color: colors.textSecondary,
   },
@@ -699,6 +704,7 @@ const styles = StyleSheet.create({
   },
   passportInfoCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   passportTitle: {
@@ -746,6 +752,7 @@ const styles = StyleSheet.create({
   },
   workspaceInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   workspaceEyebrow: {
