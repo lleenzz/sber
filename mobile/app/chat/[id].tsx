@@ -181,13 +181,24 @@ export default function ChatScreen() {
           </Pressable>
         </View>
 
-        <StepProgressBar
-          currentStep={session.currentStep}
-          totalSteps={session.totalSteps}
-          difficulty={session.difficulty}
-          accentColor={colors.progressFill}
-          isCompleted={session.isCompleted}
-        />
+        {session.module === 'lecture' ? (
+          <View style={styles.lecturePill}>
+            <Ionicons name="easel-outline" size={14} color={colors.primary} />
+            <Text style={styles.lecturePillText}>
+              Режим подготовки к лекции
+            </Text>
+          </View>
+        ) : (
+          <StepProgressBar
+            currentStep={session.currentStep}
+            totalSteps={session.totalSteps}
+            visibleProgress={session.visibleProgress}
+            awaitingTask={session.awaitingTask}
+            difficulty={session.difficulty}
+            accentColor={colors.progressFill}
+            isCompleted={session.isCompleted}
+          />
+        )}
       </View>
 
       <KeyboardAvoidingView
@@ -275,7 +286,12 @@ export default function ChatScreen() {
           <ChatInputBar
             subject={session.subject}
             isSending={isSending}
-            hasTaskCondition={Boolean(session.taskCondition)}
+            hasTaskCondition={
+              !session.awaitingTask && Boolean(session.taskCondition)
+            }
+            stuckDisabled={
+              Boolean(session.awaitingTask) || session.module === 'lecture'
+            }
             restoredDraft={restoredDraft}
             clearDraftOnSuccess={clearDraftOnSuccess}
             onSend={handleSend}
@@ -373,6 +389,21 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
   },
   conditionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  lecturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.xs,
+    backgroundColor: colors.mintBg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+  },
+  lecturePillText: {
     fontSize: 12,
     fontWeight: '700',
     color: colors.primary,

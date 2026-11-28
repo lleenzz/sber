@@ -5,6 +5,7 @@ const API_CONFIG_STORAGE_KEY = '@eureka/api_config_v2';
 export interface ApiConfig {
   useMock: boolean;
   apiBaseUrl: string;
+  inviteCode: string;
 }
 
 export const DEFAULT_USE_MOCK = false;
@@ -14,6 +15,11 @@ export const DEFAULT_API_BASE_URL =
     process.env?.EXPO_PUBLIC_API_URL?.trim()) ||
   'https://95.140.148.2';
 
+export const DEFAULT_INVITE_CODE =
+  (typeof process !== 'undefined' &&
+    process.env?.EXPO_PUBLIC_TUTOR_INVITE?.trim()) ||
+  '';
+
 export function normalizeApiBaseUrl(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) return '';
@@ -22,6 +28,7 @@ export function normalizeApiBaseUrl(url: string): string {
 
 export let USE_MOCK: boolean = DEFAULT_USE_MOCK;
 export let API_BASE_URL: string = normalizeApiBaseUrl(DEFAULT_API_BASE_URL);
+export let INVITE_CODE: string = DEFAULT_INVITE_CODE;
 
 let isLoaded = false;
 let loadPromise: Promise<ApiConfig> | null = null;
@@ -42,6 +49,7 @@ export function getApiConfig(): ApiConfig {
   return {
     useMock: USE_MOCK,
     apiBaseUrl: API_BASE_URL,
+    inviteCode: INVITE_CODE,
   };
 }
 
@@ -76,6 +84,9 @@ export async function loadApiConfig(): Promise<ApiConfig> {
             API_BASE_URL = normalized;
           }
         }
+        if (typeof parsed.inviteCode === 'string') {
+          INVITE_CODE = parsed.inviteCode.trim();
+        }
       }
     } catch {
       // Keep defaults if AsyncStorage is unavailable or corrupted
@@ -101,6 +112,9 @@ export async function saveApiConfig(
   if (typeof partial.apiBaseUrl === 'string') {
     const normalized = normalizeApiBaseUrl(partial.apiBaseUrl);
     API_BASE_URL = normalized || normalizeApiBaseUrl(DEFAULT_API_BASE_URL);
+  }
+  if (typeof partial.inviteCode === 'string') {
+    INVITE_CODE = partial.inviteCode.trim();
   }
 
   const next = getApiConfig();

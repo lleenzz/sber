@@ -15,6 +15,7 @@ import {
 import { checkHealthApi, getErrorMessage } from '../services/api';
 import {
   DEFAULT_API_BASE_URL,
+  DEFAULT_INVITE_CODE,
   getApiConfig,
   loadApiConfig,
   normalizeApiBaseUrl,
@@ -36,6 +37,9 @@ type HealthCheckState =
 export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
   const [useMock, setUseMock] = useState<boolean>(getApiConfig().useMock);
   const [urlInput, setUrlInput] = useState<string>(getApiConfig().apiBaseUrl);
+  const [inviteInput, setInviteInput] = useState<string>(
+    getApiConfig().inviteCode,
+  );
   const [healthState, setHealthState] = useState<HealthCheckState>({
     kind: 'idle',
   });
@@ -49,6 +53,7 @@ export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
     loadApiConfig().then(cfg => {
       setUseMock(cfg.useMock);
       setUrlInput(cfg.apiBaseUrl || DEFAULT_API_BASE_URL);
+      setInviteInput(cfg.inviteCode ?? DEFAULT_INVITE_CODE);
     });
   }, [visible]);
 
@@ -98,6 +103,7 @@ export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
       await saveApiConfig({
         useMock,
         apiBaseUrl: normalized,
+        inviteCode: inviteInput.trim(),
       });
       onClose();
     } finally {
@@ -212,7 +218,7 @@ export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
               <Text style={styles.helperText}>
                 {useMock
                   ? 'Офлайн-режим с локальным симулятором диалога — работает без сервера.'
-                  : 'Реальный бэкенд FastAPI (Физика и Информатика). Вышмат работает через локальный fallback.'}
+                  : 'Реальный бэкенд FastAPI: Физика, Вышмат, Информатика и свои задачи.'}
               </Text>
             </View>
 
@@ -238,6 +244,26 @@ export function ApiSettingsModal({ visible, onClose }: ApiSettingsModalProps) {
               <Text style={styles.helperText}>
                 По умолчанию {DEFAULT_API_BASE_URL}. На физическом телефоне
                 укажите IP компьютера в локальной сети.
+              </Text>
+            </View>
+
+            {/* Invite Code (X-Tutor-Invite) */}
+            <View style={styles.fieldBlock}>
+              <Text style={styles.fieldLabel}>
+                Код приглашения (X-Tutor-Invite)
+              </Text>
+              <TextInput
+                value={inviteInput}
+                onChangeText={setInviteInput}
+                placeholder="Введите код приглашения (если требуется)"
+                placeholderTextColor={colors.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.urlInput}
+              />
+              <Text style={styles.helperText}>
+                Если сервер требует приглашение, код передаётся в заголовке
+                X-Tutor-Invite. Оставьте пустым, если доступ открыт.
               </Text>
             </View>
 

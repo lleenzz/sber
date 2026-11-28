@@ -1,5 +1,19 @@
 export type SubjectId = 'physics' | 'math' | 'cs';
 
+export type BackendModule =
+  | 'physics'
+  | 'binary-search'
+  | 'linear-equations'
+  | 'custom'
+  | 'lecture';
+
+export interface BackendTask {
+  title: string;
+  description: string;
+  goal: string;
+  target?: number;
+}
+
 export type DifficultyLevel = 'easy' | 'medium' | 'hard';
 
 export type AttachmentType = 'image' | 'file';
@@ -38,18 +52,80 @@ export interface ArrayPointersWidgetData {
   caption?: string;
 }
 
+export interface TableVisualizationData {
+  type: 'table';
+  title?: string;
+  data: {
+    columns: string[];
+    rows: string[][];
+  };
+}
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+}
+
+export interface DiagramEdge {
+  source: string;
+  target: string;
+  label?: string | null;
+  directed?: boolean;
+}
+
+export interface DiagramVisualizationData {
+  type: 'diagram';
+  title?: string;
+  data: {
+    nodes: DiagramNode[];
+    edges: DiagramEdge[];
+  };
+}
+
+export interface GraphSeries {
+  label?: string;
+  points: [number, number][];
+  connect_points?: boolean;
+}
+
+export interface GraphFunction {
+  label?: string;
+  expression: string;
+  x_min: number;
+  x_max: number;
+}
+
+export interface GraphVisualizationData {
+  type: 'graph';
+  title?: string;
+  data: {
+    x_label?: string;
+    y_label?: string;
+    series?: GraphSeries[];
+    functions?: GraphFunction[];
+  };
+}
+
+export type BackendVisualization =
+  | TableVisualizationData
+  | DiagramVisualizationData
+  | GraphVisualizationData;
+
 export type VisualWidget =
   | InclinedPlaneWidgetData
   | MathStepWidgetData
-  | ArrayPointersWidgetData;
+  | ArrayPointersWidgetData
+  | BackendVisualization;
 
 export interface ChatMessage {
   id: string;
   role: 'user' | 'tutor';
   text: string;
   createdAt: string;
+  requestId?: string;
   attachment?: MessageAttachment;
   antiCheatTriggered?: boolean;
+  studentContext?: string | null;
   widget?: VisualWidget;
   isStuckRequest?: boolean;
 }
@@ -66,6 +142,9 @@ export interface SessionSummary {
 export interface ChatSession {
   id: string;
   backendToken?: string;
+  module?: BackendModule;
+  awaitingTask?: boolean;
+  visibleProgress?: number;
   subject: SubjectId;
   title: string;
   taskCondition: string | null;
@@ -84,6 +163,7 @@ export interface ChatSession {
 
 export interface CreateSessionInput {
   subject: SubjectId;
+  module?: BackendModule;
   initialTaskText?: string;
   initialAttachment?: MessageAttachment;
 }
@@ -104,6 +184,8 @@ export interface DetectedMistakeInfo {
 export interface TutorTurnResponse {
   tutorMessage: ChatMessage;
   nextStep: number;
+  visibleProgress?: number;
+  awaitingTask?: boolean;
   difficulty: DifficultyLevel;
   antiCheatTriggered: boolean;
   isCompleted: boolean;
@@ -111,6 +193,7 @@ export interface TutorTurnResponse {
   taskTitle?: string;
   taskCondition?: string;
   mistakeDetected?: DetectedMistakeInfo;
+  syncedMessages?: ChatMessage[];
 }
 
 export interface MistakeLogEntry {

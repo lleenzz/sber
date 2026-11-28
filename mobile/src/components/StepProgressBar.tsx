@@ -6,6 +6,8 @@ import type { DifficultyLevel } from '../types/chat';
 interface StepProgressBarProps {
   currentStep: number;
   totalSteps: number;
+  visibleProgress?: number;
+  awaitingTask?: boolean;
   difficulty: DifficultyLevel;
   accentColor: string;
   isCompleted?: boolean;
@@ -36,19 +38,49 @@ const DIFFICULTY_CONFIG: Record<
 export function StepProgressBar({
   currentStep,
   totalSteps,
+  visibleProgress,
+  awaitingTask = false,
   difficulty,
   accentColor,
   isCompleted = false,
   compact = false,
 }: StepProgressBarProps) {
   const diff = DIFFICULTY_CONFIG[difficulty];
-  const stepText = isCompleted
-    ? 'Решено'
-    : currentStep === 0
-      ? 'Ожидаем задачу'
-      : `Шаг ${currentStep} из ${totalSteps}`;
+  const hasServerProgress = typeof visibleProgress === 'number';
+  const clampedPercent = hasServerProgress
+    ? isCompleted
+      ? 100
+      : Math.max(0, Math.min(100, Math.round(visibleProgress)))
+    : 0;
 
-  const segments = (
+  const stepText = isCompleted
+    ? hasServerProgress
+      ? 'Решено · 100%'
+      : 'Решено'
+    : awaitingTask || (!hasServerProgress && currentStep === 0)
+      ? 'Ожидаем задачу'
+      : hasServerProgress
+        ? `Прогресс: ${clampedPercent}%`
+        : `Шаг ${currentStep} из ${totalSteps}`;
+
+  const progressTrack = hasServerProgress ? (
+    <View
+      style={[
+        styles.continuousTrack,
+        compact && styles.continuousTrackCompact,
+      ]}
+    >
+      <View
+        style={[
+          styles.continuousFill,
+          {
+            width: `${clampedPercent}%`,
+            backgroundColor: isCompleted ? colors.primary : accentColor,
+          },
+        ]}
+      />
+    </View>
+  ) : (
     <View style={[styles.barsRow, compact && styles.barsRowCompact]}>
       {Array.from({ length: totalSteps }).map((_, index) => {
         const stepNumber = index + 1;
@@ -74,7 +106,7 @@ export function StepProgressBar({
   );
 
   if (compact) {
-    return segments;
+    return progressTrack;
   }
 
   return (
@@ -89,7 +121,7 @@ export function StepProgressBar({
         </View>
       </View>
 
-      {segments}
+      {progressTrack}
     </View>
   );
 }
@@ -139,5 +171,18 @@ const styles = StyleSheet.create({
   },
   segmentCompact: {
     height: 5,
+  },
+  continuousTrack: {
+    height: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.progressTrack,
+    overflow: 'hidden',
+  },
+  continuousTrackCompact: {
+    height: 5,
+  },
+  continuousFill: {
+    height: '100%',
+    borderRadius: radii.pill,
   },
 });

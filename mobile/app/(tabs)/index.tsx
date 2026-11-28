@@ -181,6 +181,7 @@ export default function HomeTabScreen() {
     try {
       const session = await createChat({
         subject,
+        module: 'custom',
         initialTaskText: taskText.trim(),
         initialAttachment: attachment,
       });
@@ -201,7 +202,7 @@ export default function HomeTabScreen() {
     setLastFailedAction(null);
     setIsCreating(true);
     try {
-      const session = await createChat({ subject });
+      const session = await createChat({ subject, module: 'custom' });
       router.push(`/chat/${session.id}`);
     } catch (error) {
       setLastFailedAction({ mode: 'empty', origin });
@@ -262,8 +263,15 @@ export default function HomeTabScreen() {
   );
 
   const activeMeta = activeSession ? SUBJECT_META[activeSession.subject] : null;
-  const activeRatio = activeSession
-    ? Math.min(1, activeSession.currentStep / Math.max(activeSession.totalSteps, 1))
+  const activePercent = activeSession
+    ? typeof activeSession.visibleProgress === 'number'
+      ? Math.max(0, Math.min(100, Math.round(activeSession.visibleProgress)))
+      : Math.round(
+          Math.min(
+            1,
+            activeSession.currentStep / Math.max(activeSession.totalSteps, 1),
+          ) * 100,
+        )
     : 0;
 
   return (
@@ -326,19 +334,27 @@ export default function HomeTabScreen() {
               <View style={styles.heroProgressBlock}>
                 <View style={styles.heroProgressRow}>
                   <Text style={styles.heroProgressLabel}>
-                    {activeSession.currentStep === 0
+                    {activeSession.awaitingTask || activeSession.currentStep === 0
                       ? 'Ожидает условие задачи'
-                      : `Шаг ${activeSession.currentStep} из ${activeSession.totalSteps}`}
+                      : typeof activeSession.visibleProgress === 'number'
+                        ? 'Прогресс разбора'
+                        : `Шаг ${activeSession.currentStep} из ${activeSession.totalSteps}`}
                   </Text>
-                  <Text style={styles.heroProgressPct}>
-                    {Math.round(activeRatio * 100)}%
-                  </Text>
+                  <Text style={styles.heroProgressPct}>{activePercent}%</Text>
                 </View>
                 <View style={styles.heroTrack}>
                   <View
                     style={[
                       styles.heroFill,
-                      { width: `${Math.max(activeRatio * 100, activeSession.currentStep === 0 ? 8 : 12)}%` },
+                      {
+                        width: `${Math.max(
+                          activePercent,
+                          activeSession.awaitingTask ||
+                            activeSession.currentStep === 0
+                            ? 8
+                            : 12,
+                        )}%`,
+                      },
                     ]}
                   />
                 </View>
