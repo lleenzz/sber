@@ -65,8 +65,9 @@ export default function ChatScreen() {
     listRef.current?.scrollToEnd({ animated });
   }, []);
 
-  const { isKeyboardOpen, androidExtraPadding, onRootLayout } =
+  const { isKeyboardOpen, androidExtraPadding, containerRef, onRootLayout } =
     useKeyboardChatFix({
+      bottomInset: insets.bottom,
       onKeyboardShow: () => scrollToBottom(true),
     });
 
@@ -101,6 +102,14 @@ export default function ChatScreen() {
     return () => clearTimeout(timer);
   }, [session?.messages.length, isSending, scrollToBottom]);
 
+  useEffect(() => {
+    if (!isKeyboardOpen) return;
+    const timer = setTimeout(() => {
+      scrollToBottom(true);
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [isKeyboardOpen, androidExtraPadding, scrollToBottom]);
+
   if (!session) {
     return (
       <SafeAreaView
@@ -128,9 +137,10 @@ export default function ChatScreen() {
     (session.messages.length === 0 || Boolean(session.awaitingTask));
 
   const bottomSafePadding = isKeyboardOpen ? 0 : insets.bottom;
-  const kavEnabled =
-    Platform.OS === 'ios' ||
-    (Platform.OS === 'android' && androidExtraPadding === 0);
+  const bottomPadding =
+    Platform.OS === 'android' && androidExtraPadding > 0
+      ? androidExtraPadding
+      : bottomSafePadding;
 
   const handleSend = async (text: string, attachment?: MessageAttachment) => {
     const res = await sendMessage({
@@ -176,9 +186,13 @@ export default function ChatScreen() {
     <SafeAreaView
       style={styles.safeArea}
       edges={['top']}
-      onLayout={onRootLayout}
     >
-      {/* Sticky Header with Krokrat avatar & name shown once */}
+      <View
+        ref={containerRef}
+        style={styles.flex}
+        onLayout={onRootLayout}
+      >
+        {/* Sticky Header with Krokrat avatar & name shown once */}
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
           <Pressable
@@ -259,19 +273,14 @@ export default function ChatScreen() {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        enabled={kavEnabled}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        enabled={Platform.OS === 'ios'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
       >
         <View
           style={[
             styles.flex,
-            {
-              paddingBottom:
-                Platform.OS === 'android' && androidExtraPadding > 0
-                  ? androidExtraPadding
-                  : bottomSafePadding,
-            },
+            { paddingBottom: bottomPadding },
           ]}
         >
           <FlatList
@@ -396,6 +405,7 @@ export default function ChatScreen() {
           )}
         </View>
       </KeyboardAvoidingView>
+      </View>
 
       <TaskConditionModal
         visible={conditionModalOpen}

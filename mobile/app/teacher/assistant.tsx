@@ -58,8 +58,9 @@ export default function TeacherAssistantScreen() {
     listRef.current?.scrollToEnd({ animated });
   }, []);
 
-  const { isKeyboardOpen, androidExtraPadding, onRootLayout } =
+  const { isKeyboardOpen, androidExtraPadding, containerRef, onRootLayout } =
     useKeyboardChatFix({
+      bottomInset: insets.bottom,
       onKeyboardShow: () => scrollToBottom(true),
     });
 
@@ -101,6 +102,14 @@ export default function TeacherAssistantScreen() {
     }, 80);
     return () => clearTimeout(timer);
   }, [isSending, session?.messages.length, scrollToBottom]);
+
+  useEffect(() => {
+    if (!isKeyboardOpen) return;
+    const timer = setTimeout(() => {
+      scrollToBottom(true);
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [isKeyboardOpen, androidExtraPadding, scrollToBottom]);
 
   const recommendations = useMemo(() => {
     const categories = new Set(activeScenario.blocks.map(b => b.category));
@@ -206,17 +215,22 @@ export default function TeacherAssistantScreen() {
   const messages = session?.messages ?? [];
   const canSend = !isInitializing && !isSending && inputText.trim().length > 0;
   const bottomSafePadding = isKeyboardOpen ? 0 : insets.bottom;
-  const kavEnabled =
-    Platform.OS === 'ios' ||
-    (Platform.OS === 'android' && androidExtraPadding === 0);
+  const bottomPadding =
+    Platform.OS === 'android' && androidExtraPadding > 0
+      ? androidExtraPadding
+      : bottomSafePadding;
 
   return (
     <SafeAreaView
       style={styles.safeArea}
       edges={['top']}
-      onLayout={onRootLayout}
     >
-      {/* Sticky Header with Krokrat avatar & name shown once */}
+      <View
+        ref={containerRef}
+        style={styles.flex}
+        onLayout={onRootLayout}
+      >
+        {/* Sticky Header with Krokrat avatar & name shown once */}
       <View style={styles.header}>
         <Pressable
           onPress={() => {
@@ -264,19 +278,14 @@ export default function TeacherAssistantScreen() {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        enabled={kavEnabled}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        enabled={Platform.OS === 'ios'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
       >
         <View
           style={[
             styles.flex,
-            {
-              paddingBottom:
-                Platform.OS === 'android' && androidExtraPadding > 0
-                  ? androidExtraPadding
-                  : bottomSafePadding,
-            },
+            { paddingBottom: bottomPadding },
           ]}
         >
           <FlatList
@@ -491,6 +500,7 @@ export default function TeacherAssistantScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
