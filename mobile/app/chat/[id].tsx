@@ -14,9 +14,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChatBubble } from '../../src/components/ChatBubble';
 import { ChatInputBar } from '../../src/components/ChatInputBar';
+import { KrokratMascot } from '../../src/components/KrokratMascot';
 import { StepProgressBar } from '../../src/components/StepProgressBar';
 import { TaskConditionModal } from '../../src/components/TaskConditionModal';
 import { useChats } from '../../src/context/ChatsContext';
+import { buildGreetingText } from '../../src/services/mockApi';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
 import type { ChatMessage, MessageAttachment } from '../../src/types/chat';
 
@@ -94,6 +96,9 @@ export default function ChatScreen() {
   }
 
   const subjectMeta = SUBJECT_META[session.subject];
+  const showWelcomeCard =
+    session.module !== 'lecture' &&
+    (session.messages.length === 0 || Boolean(session.awaitingTask));
 
   const handleSend = async (text: string, attachment?: MessageAttachment) => {
     const res = await sendMessage({
@@ -181,13 +186,24 @@ export default function ChatScreen() {
           </Pressable>
         </View>
 
-        <StepProgressBar
-          currentStep={session.currentStep}
-          totalSteps={session.totalSteps}
-          difficulty={session.difficulty}
-          accentColor={colors.progressFill}
-          isCompleted={session.isCompleted}
-        />
+        {session.module === 'lecture' ? (
+          <View style={styles.lecturePill}>
+            <Ionicons name="easel-outline" size={14} color={colors.primary} />
+            <Text style={styles.lecturePillText}>
+              Режим подготовки к лекции
+            </Text>
+          </View>
+        ) : (
+          <StepProgressBar
+            currentStep={session.currentStep}
+            totalSteps={session.totalSteps}
+            visibleProgress={session.visibleProgress}
+            awaitingTask={session.awaitingTask}
+            difficulty={session.difficulty}
+            accentColor={colors.progressFill}
+            isCompleted={session.isCompleted}
+          />
+        )}
       </View>
 
       <KeyboardAvoidingView
@@ -199,15 +215,38 @@ export default function ChatScreen() {
           ref={listRef}
           data={session.messages}
           keyExtractor={item => item.id}
+          ListHeaderComponent={
+            showWelcomeCard ? (
+              <View style={styles.welcomeCard}>
+                <KrokratMascot variant="wave" size="card" />
+                <View style={styles.welcomeBody}>
+                  <View style={styles.welcomeBadge}>
+                    <Text style={styles.welcomeBadgeText}>
+                      Привет! Я Крократ
+                    </Text>
+                  </View>
+                  <Text style={styles.welcomeText}>
+                    {session.messages.length === 0
+                      ? buildGreetingText(session.subject)
+                      : `Отправь условие задачи по предмету «${subjectMeta.label}» текстом, фото или файлом (.pdf / .txt) — разберём шаг за шагом.`}
+                  </Text>
+                </View>
+              </View>
+            ) : null
+          }
           renderItem={({ item }) => (
             <ChatBubble message={item} accentColor={subjectMeta.accent} />
           )}
           ListFooterComponent={
             isSending ? (
               <View style={styles.thinkingRow}>
+                <View style={styles.thinkingHeader}>
+                  <KrokratMascot variant="think" size="avatar" />
+                  <Text style={styles.thinkingAuthor}>Крократ</Text>
+                </View>
                 <View style={styles.thinkingBubble}>
-                  <ActivityIndicator size="small" color={colors.primary} />
-                  <Text style={styles.thinkingText}>Репетитор думает...</Text>
+                  <ActivityIndicator size="small" color={colors.brandPurple} />
+                  <Text style={styles.thinkingText}>Крократ думает...</Text>
                 </View>
               </View>
             ) : null
@@ -275,7 +314,12 @@ export default function ChatScreen() {
           <ChatInputBar
             subject={session.subject}
             isSending={isSending}
-            hasTaskCondition={Boolean(session.taskCondition)}
+            hasTaskCondition={
+              !session.awaitingTask && Boolean(session.taskCondition)
+            }
+            stuckDisabled={
+              Boolean(session.awaitingTask) || session.module === 'lecture'
+            }
             restoredDraft={restoredDraft}
             clearDraftOnSuccess={clearDraftOnSuccess}
             onSend={handleSend}
@@ -377,6 +421,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primary,
   },
+  lecturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.xs,
+    backgroundColor: colors.mintBg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+  },
+  lecturePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
   pressed: {
     opacity: 0.78,
   },
@@ -384,10 +443,56 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.lg,
   },
+  welcomeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    padding: spacing.md,
+    backgroundColor: colors.brandLavenderSurface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: '#E2D8FA',
+  },
+  welcomeBody: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  welcomeBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: '#E2D8FA',
+  },
+  welcomeBadgeText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: colors.brandPurpleDark,
+  },
+  welcomeText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.textPrimary,
+  },
   thinkingRow: {
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.md,
     alignItems: 'flex-start',
+    gap: spacing.xs,
+  },
+  thinkingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  thinkingAuthor: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brandPurpleDark,
   },
   thinkingBubble: {
     flexDirection: 'row',

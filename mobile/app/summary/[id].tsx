@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KrokratMascot } from '../../src/components/KrokratMascot';
 import { RichMathText } from '../../src/components/RichMathText';
 import { useChats } from '../../src/context/ChatsContext';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
@@ -40,9 +41,11 @@ export default function SummaryScreen() {
       >
         {/* Success Hero */}
         <View style={styles.heroCard}>
-          <View style={styles.heroIcon}>
-            <Ionicons name="checkmark-done" size={28} color={colors.heroButtonText} />
-          </View>
+          <KrokratMascot
+            variant="celebrate"
+            size="hero"
+            style={styles.heroMascot}
+          />
           <View style={styles.subjectPill}>
             <Text style={styles.subjectPillText}>{meta.label}</Text>
           </View>
@@ -151,14 +154,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
   },
-  heroIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.heroButtonBg,
-    alignItems: 'center',
-    justifyContent: 'center',
+  heroMascot: {
     marginBottom: spacing.xs,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
   },
   subjectPill: {
     backgroundColor: 'rgba(255, 255, 255, 0.14)',

@@ -1,9 +1,16 @@
-import { Platform } from 'react-native';
 import type {
+  BackendModule,
+  BackendTask,
+  BackendVisualization,
   ChatMessage,
   ChatSession,
   CreateSessionInput,
+  DiagramEdge,
+  DiagramNode,
   DifficultyLevel,
+  GraphFunction,
+  GraphSeries,
+  MessageAttachment,
   SendMessageInput,
   SessionSummary,
   SubjectId,
@@ -14,22 +21,28 @@ import {
   loadApiConfig,
   normalizeApiBaseUrl,
 } from './config';
-import { mockCreateSession, mockSendMessage } from './mockApi';
+import {
+  buildGreetingText,
+  mockCreateSession,
+  mockSendMessage,
+} from './mockApi';
 
 export const REQUEST_TIMEOUT_MS = 30_000;
 const TOTAL_STEPS = 4;
 
-interface BackendMessage {
+export interface BackendMessage {
   role: 'tutor' | 'student';
   text: string;
   request_id?: string;
+  student_context?: string | null;
+  visualization?: BackendVisualization | null;
 }
 
 export interface BackendSession {
-  task: string;
+  task: BackendTask;
   messages: BackendMessage[];
   complete: boolean;
-  solution: string | null;
+  visible_progress?: number;
 }
 
 interface BackendCreateSessionResponse {
@@ -85,16 +98,30 @@ function buildHttpErrorMessage(status: number, detail?: string): string {
       ? `${cleanDetail} (401). Попробуйте создать новый чат.`
       : 'Сессия не авторизована (401). Создайте новый чат.';
   }
+  if (status === 403) {
+    return cleanDetail
+      ? `Доступ отклонён (403): ${cleanDetail}. Проверьте код приглашения (X-Tutor-Invite) в настройках подключения.`
+      : 'Доступ ограничен (403): нужен действующий код приглашения (X-Tutor-Invite). Укажите его в настройках подключения.';
+  }
   if (status === 404) {
     return cleanDetail
       ? `${cleanDetail} (404). Создайте новый чат или проверьте сервер.`
       : 'Сессия не найдена на сервере (404). Возможно, сервер был перезапущен.';
   }
   if (status === 409) {
-    return cleanDetail || 'Конфликт состояния сессии (409). Повторите отправку.';
+    return cleanDetail
+      ? `${cleanDetail} (409)`
+      : 'Конфликт состояния сессии (409). Проверьте синхронизацию или повторите отправку.';
   }
   if (status === 422) {
-    return 'Сервер отклонил формат запроса (422). Проверьте текст сообщения.';
+    return cleanDetail
+      ? `Некорректный запрос (422): ${cleanDetail}`
+      : 'Сервер отклонил запрос (422). Проверьте текст сообщения или условие задачи.';
+  }
+  if (status === 503) {
+    return cleanDetail
+      ? `Сервис GigaChat временно перегружен (503): ${cleanDetail}`
+      : 'Сервис GigaChat временно перегружен (503). Повторите запрос чуть позже.';
   }
   if (status >= 500) {
     return cleanDetail
@@ -114,6 +141,12 @@ async function parseErrorDetail(response: Response): Promise<string | undefined>
       if (typeof data?.detail === 'string') {
         return data.detail;
       }
+      if (Array.isArray(data?.detail) && data.detail.length > 0) {
+        const first = data.detail[0] as { msg?: unknown };
+        if (typeof first?.msg === 'string') {
+          return first.msg;
+        }
+      }
     } else {
       const text = await response.text();
       if (text && text.length < 240) {
@@ -124,6 +157,18 @@ async function parseErrorDetail(response: Response): Promise<string | undefined>
     // Ignore error body parsing failures
   }
   return undefined;
+}
+
+function buildAuthAndInviteHeaders(
+  inviteCode: string,
+  extra: Record<string, string> = {},
+): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const cleanInvite = inviteCode.trim();
+  if (cleanInvite) {
+    headers['X-Tutor-Invite'] = cleanInvite;
+  }
+  return headers;
 }
 
 async function fetchJson<T>(
@@ -195,55 +240,314 @@ export function getErrorMessage(error: unknown): string {
   return 'Произошла неизвестная ошибка при обращении к серверу.';
 }
 
-function mapSubjectToModule(subject: SubjectId): 'physics' | 'binary-search' | null {
+export function mapSubjectToModule(subject: SubjectId): BackendModule {
+  if (subject === 'math') return 'linear-equations';
   if (subject === 'physics') return 'physics';
-  if (subject === 'cs') return 'binary-search';
-  return null;
+  return 'binary-search';
 }
 
-function deriveTitle(
-  initialTaskText: string | undefined,
-  backendTask: string | undefined,
+function asTrimmedString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function truncateTitle(raw: string): string {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Новая задача';
+  return cleaned.length > 48 ? `${cleaned.slice(0, 45).trimEnd()}...` : cleaned;
+}
+
+function extractTaskTitle(
+  backendTask: BackendTask | string | null | undefined,
+  fallbackText?: string,
+  awaitingTask = false,
 ): string {
-  const source = (initialTaskText?.trim() || backendTask?.trim() || '').replace(
-    /\s+/g,
-    ' ',
-  );
-  if (!source) return 'Новая задача';
-  return source.length > 48 ? `${source.slice(0, 45).trimEnd()}...` : source;
+  if (awaitingTask) {
+    return 'Новая задача';
+  }
+  if (typeof backendTask === 'string') {
+    const s = backendTask.trim();
+    return s ? truncateTitle(s) : truncateTitle(fallbackText ?? '');
+  }
+  if (backendTask && typeof backendTask === 'object') {
+    const title = asTrimmedString(backendTask.title);
+    const description = asTrimmedString(backendTask.description);
+    if (title && title !== 'Своя задача') {
+      return truncateTitle(title);
+    }
+    if (description && description !== 'Разбор с тутором') {
+      return truncateTitle(description);
+    }
+    if (fallbackText?.trim()) {
+      return truncateTitle(fallbackText);
+    }
+    if (title) {
+      return truncateTitle(title);
+    }
+  }
+  return truncateTitle(fallbackText ?? '');
+}
+
+function formatTaskCondition(
+  backendTask: BackendTask | string | null | undefined,
+  fallbackText?: string,
+  awaitingTask = false,
+): string | null {
+  if (awaitingTask) {
+    return null;
+  }
+  if (typeof backendTask === 'string') {
+    const s = backendTask.trim();
+    return s || fallbackText?.trim() || null;
+  }
+  if (backendTask && typeof backendTask === 'object') {
+    const description = asTrimmedString(backendTask.description);
+    const goal = asTrimmedString(backendTask.goal);
+    const parts = [description, goal].filter(Boolean);
+    if (parts.length > 0) {
+      return parts.join('\n\n');
+    }
+    const title = asTrimmedString(backendTask.title);
+    if (title) return title;
+  }
+  return fallbackText?.trim() || null;
+}
+
+export function sanitizeVisualization(
+  raw: unknown,
+): BackendVisualization | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const candidate = raw as Record<string, unknown>;
+  const type = candidate.type;
+  const title =
+    typeof candidate.title === 'string' && candidate.title.trim()
+      ? candidate.title.trim()
+      : undefined;
+  const data = candidate.data;
+  if (!data || typeof data !== 'object') return undefined;
+  const dataObj = data as Record<string, unknown>;
+
+  if (type === 'table') {
+    const rawCols = Array.isArray(dataObj.columns) ? dataObj.columns : [];
+    const columns = rawCols.map(c => String(c ?? ''));
+    const rawRows = Array.isArray(dataObj.rows) ? dataObj.rows : [];
+    const rows = rawRows
+      .filter(Array.isArray)
+      .map(row => row.map(cell => String(cell ?? '')));
+    if (columns.length === 0 && rows.length === 0) return undefined;
+    return { type: 'table', title, data: { columns, rows } };
+  }
+
+  if (type === 'diagram') {
+    const rawNodes = Array.isArray(dataObj.nodes) ? dataObj.nodes : [];
+    const nodes: DiagramNode[] = [];
+    const nodeIds = new Set<string>();
+    for (const item of rawNodes) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const id = asTrimmedString(obj.id);
+      const label = asTrimmedString(obj.label);
+      if (id && label && !nodeIds.has(id)) {
+        nodeIds.add(id);
+        nodes.push({ id, label });
+      }
+    }
+    if (nodes.length === 0) return undefined;
+
+    const rawEdges = Array.isArray(dataObj.edges) ? dataObj.edges : [];
+    const edges: DiagramEdge[] = [];
+    for (const item of rawEdges) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const source = asTrimmedString(obj.source);
+      const target = asTrimmedString(obj.target);
+      if (source && target && nodeIds.has(source) && nodeIds.has(target)) {
+        edges.push({
+          source,
+          target,
+          label:
+            typeof obj.label === 'string' && obj.label.trim()
+              ? obj.label.trim()
+              : null,
+          directed: typeof obj.directed === 'boolean' ? obj.directed : true,
+        });
+      }
+    }
+    return { type: 'diagram', title, data: { nodes, edges } };
+  }
+
+  if (type === 'graph') {
+    const rawSeries = Array.isArray(dataObj.series) ? dataObj.series : [];
+    const series: GraphSeries[] = [];
+    for (const item of rawSeries) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const rawPoints = Array.isArray(obj.points) ? obj.points : [];
+      const points: [number, number][] = [];
+      for (const pt of rawPoints) {
+        if (
+          Array.isArray(pt) &&
+          pt.length >= 2 &&
+          typeof pt[0] === 'number' &&
+          typeof pt[1] === 'number' &&
+          Number.isFinite(pt[0]) &&
+          Number.isFinite(pt[1])
+        ) {
+          points.push([pt[0], pt[1]]);
+        }
+      }
+      if (points.length > 0) {
+        series.push({
+          label:
+            typeof obj.label === 'string' && obj.label.trim()
+              ? obj.label.trim()
+              : undefined,
+          points,
+          connect_points: Boolean(obj.connect_points),
+        });
+      }
+    }
+
+    const rawFunctions = Array.isArray(dataObj.functions)
+      ? dataObj.functions
+      : [];
+    const functions: GraphFunction[] = [];
+    for (const item of rawFunctions) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const expression = asTrimmedString(obj.expression);
+      const xMin = obj.x_min;
+      const xMax = obj.x_max;
+      if (
+        expression &&
+        typeof xMin === 'number' &&
+        typeof xMax === 'number' &&
+        Number.isFinite(xMin) &&
+        Number.isFinite(xMax) &&
+        xMax > xMin
+      ) {
+        functions.push({
+          label:
+            typeof obj.label === 'string' && obj.label.trim()
+              ? obj.label.trim()
+              : undefined,
+          expression,
+          x_min: xMin,
+          x_max: xMax,
+        });
+      }
+    }
+
+    if (series.length === 0 && functions.length === 0) return undefined;
+    return {
+      type: 'graph',
+      title,
+      data: {
+        x_label:
+          typeof dataObj.x_label === 'string' && dataObj.x_label.trim()
+            ? dataObj.x_label.trim()
+            : 'x',
+        y_label:
+          typeof dataObj.y_label === 'string' && dataObj.y_label.trim()
+            ? dataObj.y_label.trim()
+            : 'y',
+        series,
+        functions,
+      },
+    };
+  }
+
+  return undefined;
+}
+
+function mapSingleBackendMessage(
+  msg: BackendMessage,
+  index: number,
+  options?: {
+    existing?: ChatMessage;
+    attachment?: MessageAttachment;
+  },
+): ChatMessage {
+  const isStudent = msg.role === 'student';
+  const studentContext =
+    !isStudent && typeof msg.student_context === 'string' && msg.student_context.trim()
+      ? msg.student_context.trim()
+      : null;
+  const widget = !isStudent ? sanitizeVisualization(msg.visualization) : undefined;
+
+  return {
+    id:
+      options?.existing?.id ??
+      (msg.request_id ? `msg_${msg.request_id}_${index}` : uid(`msg_${index}`)),
+    role: isStudent ? 'user' : 'tutor',
+    text: typeof msg.text === 'string' ? msg.text : '',
+    createdAt: options?.existing?.createdAt ?? nowIso(),
+    requestId: msg.request_id ?? options?.existing?.requestId,
+    attachment: options?.existing?.attachment ?? options?.attachment,
+    isStuckRequest: options?.existing?.isStuckRequest,
+    studentContext,
+    widget: widget ?? options?.existing?.widget,
+  };
 }
 
 function mapBackendMessages(
   messages: BackendMessage[] | undefined,
-  initialAttachment?: CreateSessionInput['initialAttachment'],
+  subject: SubjectId,
+  initialAttachment?: MessageAttachment,
+  existingMessages: ChatMessage[] = [],
 ): ChatMessage[] {
   if (!Array.isArray(messages) || messages.length === 0) {
     return [
       {
-        id: uid('msg'),
+        id: existingMessages[0]?.id ?? uid('msg'),
         role: 'tutor',
-        text: 'Привет! Я готов разобрать задачу шаг за шагом. Что ты видишь в условии?',
-        createdAt: nowIso(),
+        text: buildGreetingText(subject),
+        createdAt: existingMessages[0]?.createdAt ?? nowIso(),
       },
     ];
   }
 
-  let attachedOnce = false;
+  const existingByRequestId = new Map<string, ChatMessage>();
+  for (const existing of existingMessages) {
+    if (existing.requestId) {
+      existingByRequestId.set(existing.requestId, existing);
+    }
+  }
+
+  let attachedOnce = existingMessages.some(m => Boolean(m.attachment));
   return messages.map((msg, index) => {
     const isStudent = msg.role === 'student';
-    const shouldAttach = isStudent && initialAttachment && !attachedOnce;
+    const byReq = msg.request_id
+      ? existingByRequestId.get(msg.request_id)
+      : undefined;
+    const byIndex =
+      !byReq &&
+      existingMessages[index] &&
+      existingMessages[index].role === (isStudent ? 'user' : 'tutor')
+        ? existingMessages[index]
+        : undefined;
+
+    const shouldAttach =
+      isStudent && !byReq?.attachment && initialAttachment && !attachedOnce;
     if (shouldAttach) attachedOnce = true;
 
-    return {
-      id: msg.request_id
-        ? `msg_${msg.request_id}_${index}`
-        : uid(`msg_${index}`),
-      role: isStudent ? 'user' : 'tutor',
-      text: typeof msg.text === 'string' ? msg.text : '',
-      createdAt: nowIso(),
+    return mapSingleBackendMessage(msg, index, {
+      existing: byReq ?? byIndex,
       attachment: shouldAttach ? initialAttachment : undefined,
-    };
+    });
   });
+}
+
+function getLastTutorMessageText(
+  messages: BackendMessage[] | undefined,
+): string | undefined {
+  if (!Array.isArray(messages)) return undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.role === 'tutor' && typeof msg.text === 'string' && msg.text.trim()) {
+      return msg.text.trim();
+    }
+  }
+  return undefined;
 }
 
 function buildBackendSummary(
@@ -253,15 +557,15 @@ function buildBackendSummary(
   totalSteps: number,
   lastStudentText?: string,
 ): SessionSummary {
-  const solutionText = backendSession.solution?.trim();
+  const lastTutorText = getLastTutorMessageText(backendSession.messages);
   const fallbackConclusion =
     lastStudentText && lastStudentText.trim().length >= 8
       ? lastStudentText.trim()
-      : 'Задача успешно разобрана в диалоге с репетитором без прямых подсказок.';
+      : 'Задача успешно разобрана в диалоге с Крократом без прямых подсказок.';
 
   const resolvedMistakes: string[] = [
-    solutionText
-      ? 'Итоговое решение сформулировано и подтверждено репетитором.'
+    lastTutorText
+      ? 'Итоговое решение сформулировано и подтверждено Крократом.'
       : 'Последовательно пройдены все этапы сократовского разбора.',
   ];
   if (stuckCount > 0) {
@@ -271,7 +575,7 @@ function buildBackendSummary(
   }
 
   return {
-    studentConclusion: solutionText || fallbackConclusion,
+    studentConclusion: lastTutorText || fallbackConclusion,
     resolvedMistakes,
     antiCheatCount,
     stuckCount,
@@ -280,18 +584,54 @@ function buildBackendSummary(
   };
 }
 
+function computeVisibleProgress(
+  backendSession: BackendSession,
+  moduleParam?: BackendModule,
+): number | undefined {
+  if (moduleParam === 'lecture') return undefined;
+  if (backendSession.complete) return 100;
+  if (typeof backendSession.visible_progress === 'number') {
+    return Math.max(0, Math.min(100, Math.round(backendSession.visible_progress)));
+  }
+  return undefined;
+}
+
 function estimateStepFromBackend(
   backendSession: BackendSession,
   currentStep: number,
   isStuck: boolean,
+  visibleProgress?: number,
 ): number {
   if (backendSession.complete) {
     return TOTAL_STEPS;
+  }
+  if (typeof visibleProgress === 'number') {
+    if (visibleProgress >= 75) return 3;
+    if (visibleProgress >= 50) return 2;
+    if (visibleProgress > 0) return Math.max(1, currentStep);
   }
   if (isStuck) {
     return Math.max(1, currentStep);
   }
   return Math.min(TOTAL_STEPS - 1, Math.max(1, currentStep + 1));
+}
+
+function deriveFirstTurnText(
+  text?: string,
+  attachment?: MessageAttachment,
+): string {
+  const trimmed = text?.trim() ?? '';
+  if (trimmed) return trimmed.slice(0, 6000);
+  if (attachment?.name) {
+    return `Прикреплён файл: ${attachment.name}`.slice(0, 6000);
+  }
+  if (attachment?.type === 'image') {
+    return 'Прикреплено изображение с условием';
+  }
+  if (attachment) {
+    return 'Прикреплено вложение';
+  }
+  return '';
 }
 
 export async function checkHealthApi(baseUrl?: string): Promise<{
@@ -326,12 +666,12 @@ export async function checkHealthApi(baseUrl?: string): Promise<{
 
 export async function getSessionApi(token: string): Promise<BackendSession> {
   await loadApiConfig();
-  const { apiBaseUrl } = getApiConfig();
+  const { apiBaseUrl, inviteCode } = getApiConfig();
   return fetchJson<BackendSession>(apiBaseUrl, '/session', {
     method: 'GET',
-    headers: {
+    headers: buildAuthAndInviteHeaders(inviteCode, {
       Authorization: `Bearer ${token}`,
-    },
+    }),
   });
 }
 
@@ -339,36 +679,44 @@ export async function createSessionApi(
   input: CreateSessionInput,
 ): Promise<ChatSession> {
   await loadApiConfig();
-  const { useMock, apiBaseUrl } = getApiConfig();
-  const moduleParam = mapSubjectToModule(input.subject);
+  const { useMock, apiBaseUrl, inviteCode } = getApiConfig();
+  const moduleParam: BackendModule =
+    input.module ?? mapSubjectToModule(input.subject);
 
-  // Safe fallback to offline mock for DEMO mode, empty URL, or unsupported modules (e.g. math)
-  if (useMock || !apiBaseUrl || !moduleParam) {
+  // Safe fallback to offline mock for DEMO mode or empty URL
+  if (useMock || !apiBaseUrl) {
     return mockCreateSession(input);
   }
 
   const created = await fetchJson<BackendCreateSessionResponse>(
     apiBaseUrl,
-    `/sessions?module=${moduleParam}`,
-    { method: 'POST' },
+    `/sessions?module=${encodeURIComponent(moduleParam)}`,
+    {
+      method: 'POST',
+      headers: buildAuthAndInviteHeaders(inviteCode),
+    },
   );
 
   let backendSession = created.session;
-  const trimmedInitial = input.initialTaskText?.trim() ?? '';
+  const firstTurnText = deriveFirstTurnText(
+    input.initialTaskText,
+    input.initialAttachment,
+  );
+  const hasInitialTask = firstTurnText.length > 0;
 
-  if (trimmedInitial.length > 0) {
+  if (hasInitialTask) {
     backendSession = await fetchJson<BackendSession>(
       apiBaseUrl,
       '/session/turns',
       {
         method: 'POST',
-        headers: {
+        headers: buildAuthAndInviteHeaders(inviteCode, {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${created.token}`,
-        },
+        }),
         body: JSON.stringify({
           request_id: generateRequestId(),
-          text: trimmedInitial.slice(0, 6000),
+          text: firstTurnText,
           simpler: false,
         }),
       },
@@ -376,16 +724,31 @@ export async function createSessionApi(
   }
 
   const timestamp = nowIso();
+  const awaitingTask = moduleParam === 'custom' && !hasInitialTask;
   const isCompleted = Boolean(backendSession.complete);
-  const currentStep = isCompleted ? TOTAL_STEPS : trimmedInitial ? 2 : 1;
+  const visibleProgress = computeVisibleProgress(backendSession, moduleParam);
+  const currentStep = isCompleted
+    ? TOTAL_STEPS
+    : awaitingTask
+      ? 0
+      : hasInitialTask
+        ? 2
+        : 1;
 
   return {
     id: uid('chat'),
     backendToken: created.token,
+    module: moduleParam,
+    awaitingTask,
+    visibleProgress,
     subject: input.subject,
-    title: deriveTitle(trimmedInitial, backendSession.task),
-    taskCondition: backendSession.task || trimmedInitial || null,
-    taskAttachment: input.initialAttachment,
+    title: extractTaskTitle(backendSession.task, firstTurnText, awaitingTask),
+    taskCondition: formatTaskCondition(
+      backendSession.task,
+      firstTurnText,
+      awaitingTask,
+    ),
+    taskAttachment: awaitingTask ? undefined : input.initialAttachment,
     currentStep,
     totalSteps: TOTAL_STEPS,
     difficulty: 'medium',
@@ -393,14 +756,102 @@ export async function createSessionApi(
     stuckCount: 0,
     isCompleted,
     summary: isCompleted
-      ? buildBackendSummary(backendSession, 0, 0, TOTAL_STEPS, trimmedInitial)
+      ? buildBackendSummary(backendSession, 0, 0, TOTAL_STEPS, firstTurnText)
       : undefined,
     messages: mapBackendMessages(
       backendSession.messages,
+      input.subject,
       input.initialAttachment,
     ),
     createdAt: timestamp,
     updatedAt: timestamp,
+  };
+}
+
+export function buildTurnResponseFromBackend(
+  session: ChatSession,
+  backendSession: BackendSession,
+  options: {
+    isStuck?: boolean;
+    lastStudentText?: string;
+    attachment?: MessageAttachment;
+    existingMessages?: ChatMessage[];
+  } = {},
+): TutorTurnResponse {
+  const isStuck = Boolean(options.isStuck);
+  const syncedMessages = mapBackendMessages(
+    backendSession.messages,
+    session.subject,
+    options.attachment,
+    options.existingMessages ?? session.messages,
+  );
+
+  const tutorMessages = syncedMessages.filter(m => m.role === 'tutor');
+  const lastTutor = tutorMessages[tutorMessages.length - 1];
+
+  const tutorMessage: ChatMessage = lastTutor ?? {
+    id: uid('msg'),
+    role: 'tutor',
+    text: 'Продолжим разбор. Какой следующий шаг ты предлагаешь?',
+    createdAt: nowIso(),
+  };
+
+  const isCompleted = Boolean(backendSession.complete);
+  const visibleProgress = computeVisibleProgress(backendSession, session.module);
+  const nextStep = estimateStepFromBackend(
+    backendSession,
+    session.currentStep,
+    isStuck,
+    visibleProgress,
+  );
+  const nextDifficulty: DifficultyLevel = isStuck
+    ? 'easy'
+    : session.difficulty === 'easy'
+      ? 'medium'
+      : session.difficulty;
+
+  const nextStuckCount = session.stuckCount + (isStuck ? 1 : 0);
+  const hasMessages =
+    Array.isArray(backendSession.messages) && backendSession.messages.length > 0;
+  const awaitingTask =
+    session.module === 'custom'
+      ? Boolean(session.awaitingTask) && !hasMessages
+      : false;
+
+  const taskTitle = extractTaskTitle(
+    backendSession.task,
+    options.lastStudentText,
+    awaitingTask,
+  );
+  const taskCondition =
+    formatTaskCondition(
+      backendSession.task,
+      options.lastStudentText,
+      awaitingTask,
+    ) ??
+    session.taskCondition ??
+    undefined;
+
+  return {
+    tutorMessage,
+    nextStep,
+    visibleProgress,
+    awaitingTask,
+    difficulty: nextDifficulty,
+    antiCheatTriggered: false,
+    isCompleted,
+    taskTitle,
+    taskCondition,
+    syncedMessages,
+    summary: isCompleted
+      ? buildBackendSummary(
+          backendSession,
+          session.antiCheatCount,
+          nextStuckCount,
+          session.totalSteps,
+          options.lastStudentText,
+        )
+      : undefined,
   };
 }
 
@@ -409,25 +860,24 @@ export async function sendMessageApi(
   input: SendMessageInput,
 ): Promise<TutorTurnResponse> {
   await loadApiConfig();
-  const { useMock, apiBaseUrl } = getApiConfig();
-  const moduleParam = mapSubjectToModule(session.subject);
+  const { useMock, apiBaseUrl, inviteCode } = getApiConfig();
 
-  // Safe fallback to mock when in DEMO mode, session was created offline without backendToken, or subject isn't on backend
-  if (useMock || !apiBaseUrl || !session.backendToken || !moduleParam) {
+  // Safe fallback to mock when in DEMO mode or session was created offline without backendToken
+  if (useMock || !apiBaseUrl || !session.backendToken) {
     return mockSendMessage(session, input);
   }
 
   const isStuck = Boolean(input.isStuck);
+  if (isStuck && session.module === 'lecture') {
+    throw new ApiError('Для подготовки к лекции введи текстовый запрос.');
+  }
+  if (isStuck && session.awaitingTask) {
+    throw new ApiError('Сначала введи или прикрепи условие задачи.');
+  }
+
   const safeText = isStuck
     ? ''
-    : (
-        input.text.trim() ||
-        (input.attachment?.name
-          ? `Прикреплён файл: ${input.attachment.name}`
-          : input.attachment?.type === 'image'
-            ? 'Прикреплено изображение с условием'
-            : 'Прикреплено вложение')
-      ).slice(0, 6000);
+    : deriveFirstTurnText(input.text, input.attachment);
 
   const requestId =
     input.requestId && /^[A-Za-z0-9-]{16,64}$/.test(input.requestId)
@@ -439,10 +889,10 @@ export async function sendMessageApi(
     '/session/turns',
     {
       method: 'POST',
-      headers: {
+      headers: buildAuthAndInviteHeaders(inviteCode, {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${session.backendToken}`,
-      },
+      }),
       body: JSON.stringify({
         request_id: requestId,
         text: safeText,
@@ -451,50 +901,10 @@ export async function sendMessageApi(
     },
   );
 
-  const tutorMessages = Array.isArray(backendSession.messages)
-    ? backendSession.messages.filter(m => m.role === 'tutor')
-    : [];
-  const lastTutor = tutorMessages[tutorMessages.length - 1];
-
-  const tutorMessage: ChatMessage = {
-    id: uid('msg'),
-    role: 'tutor',
-    text:
-      lastTutor?.text ||
-      'Продолжим разбор. Какой следующий шаг ты предлагаешь?',
-    createdAt: nowIso(),
-    // Backend does not send visual widgets yet; widget stays undefined as safe fallback
-  };
-
-  const isCompleted = Boolean(backendSession.complete);
-  const nextStep = estimateStepFromBackend(
-    backendSession,
-    session.currentStep,
+  return buildTurnResponseFromBackend(session, backendSession, {
     isStuck,
-  );
-  const nextDifficulty: DifficultyLevel = isStuck
-    ? 'easy'
-    : session.difficulty === 'easy'
-      ? 'medium'
-      : session.difficulty;
-
-  const nextStuckCount = session.stuckCount + (isStuck ? 1 : 0);
-
-  return {
-    tutorMessage,
-    nextStep,
-    difficulty: nextDifficulty,
-    antiCheatTriggered: false,
-    isCompleted,
-    taskCondition: backendSession.task || session.taskCondition || undefined,
-    summary: isCompleted
-      ? buildBackendSummary(
-          backendSession,
-          session.antiCheatCount,
-          nextStuckCount,
-          session.totalSteps,
-          safeText,
-        )
-      : undefined,
-  };
+    lastStudentText: safeText,
+    attachment: input.attachment,
+    existingMessages: session.messages,
+  });
 }

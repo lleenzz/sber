@@ -13,7 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
 import { useChats } from '../../src/context/ChatsContext';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { SubjectId } from '../../src/types/chat';
 
 type NodeStatus = 'mastered' | 'review' | 'learning' | 'upcoming';
@@ -42,7 +42,7 @@ interface SubjectMapData {
   edges: KnowledgeEdge[];
 }
 
-const SUBJECTS: SubjectId[] = ['physics', 'math', 'cs'];
+const SUBJECTS: SubjectId[] = SUBJECT_ORDER;
 
 const STATUS_META: Record<
   NodeStatus,
@@ -289,7 +289,7 @@ export default function KnowledgeMapScreen() {
   const router = useRouter();
   const { createChat } = useChats();
 
-  const [subject, setSubject] = useState<SubjectId>('physics');
+  const [subject, setSubject] = useState<SubjectId>('math');
   const [selectedIds, setSelectedIds] = useState<Record<SubjectId, string>>({
     physics: 'inclined',
     math: 'indeterminate',

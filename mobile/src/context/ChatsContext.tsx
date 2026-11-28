@@ -9,9 +9,12 @@ import React, {
   useState,
 } from 'react';
 import {
+  ApiError,
+  buildTurnResponseFromBackend,
   createSessionApi,
   generateRequestId,
   getErrorMessage,
+  getSessionApi,
   sendMessageApi,
 } from '../services/api';
 import { loadApiConfig } from '../services/config';
@@ -33,7 +36,7 @@ const ACTIVITY_STORAGE_KEY = '@socratik/activity_v1';
 const MISTAKES_STORAGE_KEY = '@socratik/mistakes_v1';
 const DAILY_GOAL = 8;
 
-const SUBJECT_IDS: SubjectId[] = ['physics', 'math', 'cs'];
+const SUBJECT_IDS: SubjectId[] = ['math', 'physics', 'cs'];
 
 export function toLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -375,6 +378,123 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const applyTurnSuccess = useCallback(
+    (
+      baseSession: ChatSession,
+      result: TutorTurnResponse,
+      input: SendMessageInput,
+      userText: string,
+    ): TutorTurnResponse => {
+      let updatedTitle = baseSession.title;
+
+      const updatedList = sessionsRef.current.map(item => {
+        if (item.id !== baseSession.id) return item;
+        const nextTaskCondition = result.taskCondition ?? item.taskCondition;
+        const nextTitle = result.taskTitle ?? item.title;
+        updatedTitle = nextTitle;
+        const nextTaskAttachment =
+          !item.taskCondition && result.taskCondition && input.attachment
+            ? input.attachment
+            : item.taskAttachment;
+
+        return {
+          ...item,
+          title: nextTitle,
+          taskCondition: nextTaskCondition,
+          taskAttachment: nextTaskAttachment,
+          awaitingTask:
+            result.awaitingTask !== undefined
+              ? result.awaitingTask
+              : item.awaitingTask,
+          visibleProgress:
+            result.visibleProgress !== undefined
+              ? result.visibleProgress
+              : item.visibleProgress,
+          currentStep: result.nextStep,
+          difficulty: result.difficulty,
+          antiCheatCount:
+            item.antiCheatCount + (result.antiCheatTriggered ? 1 : 0),
+          stuckCount: item.stuckCount + (input.isStuck ? 1 : 0),
+          isCompleted: result.isCompleted,
+          summary: result.summary ?? item.summary,
+          messages: result.syncedMessages ?? [
+            ...item.messages,
+            result.tutorMessage,
+          ],
+          updatedAt: result.tutorMessage.createdAt,
+        };
+      });
+      persistSessions(updatedList);
+
+      // Dynamic today activity tracking
+      bumpTodayActivity(1);
+
+      // Auto-log mistakes, stuck requests, anti-cheat triggers, and completions
+      const newMistakes: MistakeLogEntry[] = [];
+      const now = result.tutorMessage.createdAt;
+
+      if (result.antiCheatTriggered) {
+        newMistakes.push({
+          id: makeMistakeId(),
+          chatId: baseSession.id,
+          subject: baseSession.subject,
+          topic: updatedTitle,
+          mistakeText: `Попытка выпросить прямой ответ: «${userText.slice(0, 72)}»`,
+          insightText:
+            'Прямая подсказка заблокирована. Важно сформулировать хотя бы первый шаг самостоятельно.',
+          resolved: false,
+          createdAt: now,
+        });
+      } else if (input.isStuck) {
+        const stepLabel =
+          baseSession.currentStep > 0
+            ? `на шаге ${baseSession.currentStep}`
+            : 'в начале задачи';
+        newMistakes.push({
+          id: makeMistakeId(),
+          chatId: baseSession.id,
+          subject: baseSession.subject,
+          topic: updatedTitle,
+          mistakeText: `Сложный переход (${stepLabel}): нажата кнопка «Я в тупике»`,
+          insightText: result.tutorMessage.text,
+          resolved: false,
+          createdAt: now,
+        });
+      } else if (result.mistakeDetected) {
+        newMistakes.push({
+          id: makeMistakeId(),
+          chatId: baseSession.id,
+          subject: baseSession.subject,
+          topic: updatedTitle,
+          mistakeText: result.mistakeDetected.mistakeText,
+          insightText: result.mistakeDetected.insightText,
+          resolved: false,
+          createdAt: now,
+        });
+      }
+
+      if (result.isCompleted && result.summary) {
+        newMistakes.push({
+          id: makeMistakeId(),
+          chatId: baseSession.id,
+          subject: baseSession.subject,
+          topic: updatedTitle,
+          mistakeText:
+            baseSession.stuckCount > 0 || baseSession.antiCheatCount > 0
+              ? 'Сложные моменты разбора преодолены до финала'
+              : 'Задача пройдена целиком — зафиксирован ключевой вывод',
+          insightText: result.summary.studentConclusion,
+          resolved: true,
+          createdAt: now,
+        });
+      }
+
+      appendMistakes(newMistakes);
+      return result;
+    },
+    [appendMistakes, bumpTodayActivity, persistSessions],
+  );
+
   const sendMessage = useCallback(
     async (input: SendMessageInput): Promise<TutorTurnResponse | null> => {
       const current = sessionsRef.current.find(
@@ -399,131 +519,132 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         role: 'user',
         text: userText,
+        requestId,
         attachment: input.attachment,
         isStuckRequest: input.isStuck,
         createdAt: new Date().toISOString(),
       };
 
+      const optimisticSession: ChatSession = {
+        ...current,
+        messages: [...current.messages, userMessage],
+        updatedAt: userMessage.createdAt,
+      };
+
       const optimisticSessions = sessionsRef.current.map(item =>
-        item.id === current.id
-          ? {
-              ...item,
-              messages: [...item.messages, userMessage],
-              updatedAt: userMessage.createdAt,
-            }
-          : item,
+        item.id === current.id ? optimisticSession : item,
       );
       persistSessions(optimisticSessions);
 
       sendingRef.current = { ...sendingRef.current, [input.sessionId]: true };
       setSendingSessionIds(prev => ({ ...prev, [input.sessionId]: true }));
       try {
-        const result = await sendMessageApi(current, inputWithId);
-        let updatedTitle = current.title;
-
-        const updatedList = sessionsRef.current.map(item => {
-          if (item.id !== current.id) return item;
-          const nextTaskCondition = result.taskCondition ?? item.taskCondition;
-          const nextTitle = result.taskTitle ?? item.title;
-          updatedTitle = nextTitle;
-          const nextTaskAttachment =
-            !item.taskCondition && result.taskCondition && input.attachment
-              ? input.attachment
-              : item.taskAttachment;
-
-          return {
-            ...item,
-            title: nextTitle,
-            taskCondition: nextTaskCondition,
-            taskAttachment: nextTaskAttachment,
-            currentStep: result.nextStep,
-            difficulty: result.difficulty,
-            antiCheatCount:
-              item.antiCheatCount + (result.antiCheatTriggered ? 1 : 0),
-            stuckCount: item.stuckCount + (input.isStuck ? 1 : 0),
-            isCompleted: result.isCompleted,
-            summary: result.summary ?? item.summary,
-            messages: [...item.messages, result.tutorMessage],
-            updatedAt: result.tutorMessage.createdAt,
-          };
-        });
-        persistSessions(updatedList);
-
-        // Dynamic today activity tracking
-        bumpTodayActivity(1);
-
-        // Auto-log mistakes, stuck requests, anti-cheat triggers, and completions
-        const newMistakes: MistakeLogEntry[] = [];
-        const now = result.tutorMessage.createdAt;
-
-        if (result.antiCheatTriggered) {
-          newMistakes.push({
-            id: makeMistakeId(),
-            chatId: current.id,
-            subject: current.subject,
-            topic: updatedTitle,
-            mistakeText: `Попытка выпросить прямой ответ: «${userText.slice(0, 72)}»`,
-            insightText:
-              'Прямая подсказка заблокирована. Важно сформулировать хотя бы первый шаг самостоятельно.',
-            resolved: false,
-            createdAt: now,
-          });
-        } else if (input.isStuck) {
-          const stepLabel =
-            current.currentStep > 0 ? `на шаге ${current.currentStep}` : 'в начале задачи';
-          newMistakes.push({
-            id: makeMistakeId(),
-            chatId: current.id,
-            subject: current.subject,
-            topic: updatedTitle,
-            mistakeText: `Сложный переход (${stepLabel}): нажата кнопка «Я в тупике»`,
-            insightText: result.tutorMessage.text,
-            resolved: false,
-            createdAt: now,
-          });
-        } else if (result.mistakeDetected) {
-          newMistakes.push({
-            id: makeMistakeId(),
-            chatId: current.id,
-            subject: current.subject,
-            topic: updatedTitle,
-            mistakeText: result.mistakeDetected.mistakeText,
-            insightText: result.mistakeDetected.insightText,
-            resolved: false,
-            createdAt: now,
-          });
-        }
-
-        if (result.isCompleted && result.summary) {
-          newMistakes.push({
-            id: makeMistakeId(),
-            chatId: current.id,
-            subject: current.subject,
-            topic: updatedTitle,
-            mistakeText:
-              current.stuckCount > 0 || current.antiCheatCount > 0
-                ? 'Сложные моменты разбора преодолены до финала'
-                : 'Задача пройдена целиком — зафиксирован ключевой вывод',
-            insightText: result.summary.studentConclusion,
-            resolved: true,
-            createdAt: now,
-          });
-        }
-
-        appendMistakes(newMistakes);
-        return result;
+        const result = await sendMessageApi(optimisticSession, inputWithId);
+        return applyTurnSuccess(current, result, inputWithId, userText);
       } catch (error) {
-        // Roll back the unconfirmed optimistic message so retries never duplicate bubbles
-        const rolledBack = sessionsRef.current.map(item =>
-          item.id === current.id
-            ? {
-                ...item,
-                messages: item.messages.filter(m => m.id !== userMessage.id),
-                updatedAt: current.updatedAt,
-              }
-            : item,
-        );
-        persistSessions(rolledBack);
+        const shouldSync =
+          Boolean(current.backendToken) &&
+          error instanceof ApiError &&
+          (error.isNetworkError || error.isTimeout || error.status === 409);
+
+        if (shouldSync && current.backendToken) {
+          try {
+            const backendSession = await getSessionApi(current.backendToken);
+            const appliedOnServer =
+              Array.isArray(backendSession.messages) &&
+              backendSession.messages.some(m => m.request_id === requestId);
+
+            if (appliedOnServer) {
+              const syncedResult = buildTurnResponseFromBackend(
+                optimisticSession,
+                backendSession,
+                {
+                  isStuck: input.isStuck,
+                  lastStudentText: userText,
+                  attachment: input.attachment,
+                  existingMessages: optimisticSession.messages,
+                },
+              );
+              return applyTurnSuccess(
+                current,
+                syncedResult,
+                inputWithId,
+                userText,
+              );
+            }
+
+            // Server did not apply this request_id yet, but may have newer state on 409
+            if (
+              Array.isArray(backendSession.messages) &&
+              backendSession.messages.length > 0
+            ) {
+              const serverOnlyResult = buildTurnResponseFromBackend(
+                current,
+                backendSession,
+                { existingMessages: current.messages },
+              );
+              const syncedBack = sessionsRef.current.map(item =>
+                item.id === current.id
+                  ? {
+                      ...item,
+                      title: serverOnlyResult.taskTitle ?? item.title,
+                      taskCondition:
+                        serverOnlyResult.taskCondition ?? item.taskCondition,
+                      awaitingTask:
+                        serverOnlyResult.awaitingTask ?? item.awaitingTask,
+                      visibleProgress:
+                        serverOnlyResult.visibleProgress ??
+                        item.visibleProgress,
+                      isCompleted: serverOnlyResult.isCompleted,
+                      summary: serverOnlyResult.summary ?? item.summary,
+                      messages: serverOnlyResult.syncedMessages ?? item.messages,
+                      updatedAt: current.updatedAt,
+                    }
+                  : item,
+              );
+              persistSessions(syncedBack);
+            } else {
+              const rolledBack = sessionsRef.current.map(item =>
+                item.id === current.id
+                  ? {
+                      ...item,
+                      messages: item.messages.filter(
+                        m => m.id !== userMessage.id,
+                      ),
+                      updatedAt: current.updatedAt,
+                    }
+                  : item,
+              );
+              persistSessions(rolledBack);
+            }
+          } catch {
+            // Sync failed; roll back optimistic message below
+            const rolledBack = sessionsRef.current.map(item =>
+              item.id === current.id
+                ? {
+                    ...item,
+                    messages: item.messages.filter(
+                      m => m.id !== userMessage.id,
+                    ),
+                    updatedAt: current.updatedAt,
+                  }
+                : item,
+            );
+            persistSessions(rolledBack);
+          }
+        } else {
+          // Roll back the unconfirmed optimistic message so retries never duplicate bubbles
+          const rolledBack = sessionsRef.current.map(item =>
+            item.id === current.id
+              ? {
+                  ...item,
+                  messages: item.messages.filter(m => m.id !== userMessage.id),
+                  updatedAt: current.updatedAt,
+                }
+              : item,
+          );
+          persistSessions(rolledBack);
+        }
 
         const nextError: SessionSendError = {
           message: getErrorMessage(error),
@@ -547,7 +668,7 @@ export function ChatsProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [appendMistakes, bumpTodayActivity, clearSessionError, persistSessions],
+    [applyTurnSuccess, clearSessionError, persistSessions],
   );
 
   const retryLastMessage = useCallback(

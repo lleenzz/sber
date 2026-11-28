@@ -16,7 +16,39 @@ import { StepProgressBar } from '../../src/components/StepProgressBar';
 import { useChats } from '../../src/context/ChatsContext';
 import { getErrorMessage } from '../../src/services/api';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
-import type { ChatSession } from '../../src/types/chat';
+import type { BackendModule, ChatSession, SubjectId } from '../../src/types/chat';
+
+interface CurriculumTopic {
+  id: string;
+  subject: SubjectId;
+  module: BackendModule;
+  title: string;
+  subtitle: string;
+}
+
+const CURRICULUM_TOPICS: CurriculumTopic[] = [
+  {
+    id: 'linear-equations',
+    subject: 'math',
+    module: 'linear-equations',
+    title: 'Линейные уравнения',
+    subtitle: 'Преобразования равенства и проверка корня',
+  },
+  {
+    id: 'physics',
+    subject: 'physics',
+    module: 'physics',
+    title: 'Равномерное движение',
+    subtitle: 'Перевод единиц, скорость и путь',
+  },
+  {
+    id: 'binary-search',
+    subject: 'cs',
+    module: 'binary-search',
+    title: 'Бинарный поиск',
+    subtitle: 'Середина, границы и условие остановки',
+  },
+];
 
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -40,6 +72,8 @@ export default function LearnTabScreen() {
   const router = useRouter();
   const { sessions, mistakeLog, isLoaded, createChat, deleteChat } = useChats();
   const [isCreating, setIsCreating] = useState(false);
+  const [creatingTopicId, setCreatingTopicId] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const unresolvedMistakesCount = useMemo(
     () => mistakeLog.filter(entry => !entry.resolved).length,
@@ -48,17 +82,42 @@ export default function LearnTabScreen() {
 
   const handleOpenCleanChat = async () => {
     if (isCreating) return;
+    setCreateError(null);
     setIsCreating(true);
     try {
-      const session = await createChat({ subject: 'physics' });
+      const session = await createChat({ subject: 'math', module: 'custom' });
       router.push(`/chat/${session.id}`);
     } catch (error) {
       const message = getErrorMessage(error);
+      setCreateError(message);
       if (Platform.OS !== 'web') {
         Alert.alert('Ошибка подключения', message);
       }
     } finally {
       setIsCreating(false);
+    }
+  };
+
+  const handleStartModule = async (topic: CurriculumTopic) => {
+    if (isCreating) return;
+    setCreateError(null);
+    setIsCreating(true);
+    setCreatingTopicId(topic.id);
+    try {
+      const session = await createChat({
+        subject: topic.subject,
+        module: topic.module,
+      });
+      router.push(`/chat/${session.id}`);
+    } catch (error) {
+      const message = getErrorMessage(error);
+      setCreateError(message);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Ошибка подключения', message);
+      }
+    } finally {
+      setIsCreating(false);
+      setCreatingTopicId(null);
     }
   };
 
@@ -109,7 +168,7 @@ export default function LearnTabScreen() {
                   color={colors.mintText}
                 />
               </View>
-              <Text style={styles.tileTitle}>Репетитор</Text>
+              <Text style={styles.tileTitle}>Крократ</Text>
               <Text style={styles.tileSub}>Открыть чистый чат</Text>
             </Pressable>
 
@@ -162,6 +221,77 @@ export default function LearnTabScreen() {
           </View>
         </View>
 
+        {/* Built-in Curriculum Modules */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Учебные модули</Text>
+            <Text style={styles.countBadge}>{CURRICULUM_TOPICS.length}</Text>
+          </View>
+
+          {createError ? (
+            <View style={styles.errorBanner}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={16}
+                color={colors.danger}
+              />
+              <Text style={styles.errorBannerText}>{createError}</Text>
+              <Pressable onPress={() => setCreateError(null)} hitSlop={8}>
+                <Ionicons name="close" size={16} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+          ) : null}
+
+          <View style={styles.chatsList}>
+            {CURRICULUM_TOPICS.map(topic => {
+              const meta = SUBJECT_META[topic.subject];
+              const isTopicLoading = creatingTopicId === topic.id;
+              return (
+                <Pressable
+                  key={topic.id}
+                  onPress={() => handleStartModule(topic)}
+                  disabled={isCreating}
+                  style={({ pressed }) => [
+                    styles.moduleCard,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.subjectBadge,
+                      { backgroundColor: meta.muted },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.subjectBadgeText,
+                        { color: meta.accent },
+                      ]}
+                    >
+                      {meta.shortLabel}
+                    </Text>
+                  </View>
+
+                  <View style={styles.moduleInfo}>
+                    <Text style={styles.moduleTitle}>{topic.title}</Text>
+                    <Text style={styles.moduleSub}>{topic.subtitle}</Text>
+                  </View>
+
+                  {isTopicLoading ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Ionicons
+                      name="play-circle-outline"
+                      size={22}
+                      color={colors.primary}
+                    />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Continue Sessions */}
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeaderRow}>
@@ -182,8 +312,8 @@ export default function LearnTabScreen() {
               />
               <Text style={styles.emptyTitle}>Пока нет активных разборов</Text>
               <Text style={styles.emptySubtitle}>
-                Нажми на плитку «Репетитор» выше или введи условие на главной,
-                чтобы начать диалог.
+                Выбери модуль выше, нажми «Крократ» или введи свою задачу на
+                главной.
               </Text>
             </View>
           ) : (
@@ -192,9 +322,13 @@ export default function LearnTabScreen() {
                 const meta = SUBJECT_META[item.subject];
                 const progressLabel = item.isCompleted
                   ? 'Решено'
-                  : item.currentStep === 0
-                    ? 'Ожидает условие'
-                    : `${item.currentStep}/${item.totalSteps} шага`;
+                  : item.module === 'lecture'
+                    ? 'Подготовка к лекции'
+                    : item.awaitingTask || item.currentStep === 0
+                      ? 'Ожидает условие'
+                      : typeof item.visibleProgress === 'number'
+                        ? `Прогресс ${item.visibleProgress}%`
+                        : `${item.currentStep}/${item.totalSteps} шага`;
 
                 return (
                   <Pressable
@@ -245,14 +379,18 @@ export default function LearnTabScreen() {
                       {item.title}
                     </Text>
 
-                    <StepProgressBar
-                      currentStep={item.currentStep}
-                      totalSteps={item.totalSteps}
-                      difficulty={item.difficulty}
-                      accentColor={colors.progressFill}
-                      isCompleted={item.isCompleted}
-                      compact
-                    />
+                    {item.module !== 'lecture' ? (
+                      <StepProgressBar
+                        currentStep={item.currentStep}
+                        totalSteps={item.totalSteps}
+                        visibleProgress={item.visibleProgress}
+                        awaitingTask={item.awaitingTask}
+                        difficulty={item.difficulty}
+                        accentColor={colors.progressFill}
+                        isCompleted={item.isCompleted}
+                        compact
+                      />
+                    ) : null}
 
                     <View style={styles.chatCardBottom}>
                       <Text
@@ -420,6 +558,46 @@ const styles = StyleSheet.create({
   },
   chatsList: {
     gap: spacing.md,
+  },
+  moduleCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  moduleInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  moduleTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  moduleSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    backgroundColor: colors.sandBg,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: '#E5CE9E',
+    padding: spacing.md,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: colors.antiCheatText,
   },
   chatCard: {
     backgroundColor: colors.surface,

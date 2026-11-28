@@ -3,6 +3,11 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing } from '../../theme/tokens';
 import type { VisualWidget } from '../../types/chat';
 import { formatMathString } from '../RichMathText';
+import {
+  DiagramVisualization,
+  GraphVisualization,
+  TableVisualization,
+} from './BackendVisualizations';
 import { InclinedPlaneWidget } from './InclinedPlaneWidget';
 
 interface VisualWidgetRendererProps {
@@ -16,6 +21,18 @@ const monoFont = Platform.select({
 });
 
 export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
+  if (widget.type === 'table') {
+    return <TableVisualization widget={widget} />;
+  }
+
+  if (widget.type === 'diagram') {
+    return <DiagramVisualization widget={widget} />;
+  }
+
+  if (widget.type === 'graph') {
+    return <GraphVisualization widget={widget} />;
+  }
+
   if (widget.type === 'inclined_plane') {
     return <InclinedPlaneWidget data={widget} />;
   }

@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,7 +8,8 @@ import {
   toLocalDateKey,
   useChats,
 } from '../../src/context/ChatsContext';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { useRole } from '../../src/context/RoleContext';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { SubjectId } from '../../src/types/chat';
 
 const WEEKS_COUNT = 14;
@@ -40,7 +42,6 @@ const MONTHS_GENITIVE = [
   'ноября',
   'декабря',
 ];
-const SUBJECT_ORDER: SubjectId[] = ['physics', 'math', 'cs'];
 
 function pluralizeSteps(count: number): string {
   const mod10 = count % 10;
@@ -75,7 +76,9 @@ interface HeatmapCell {
 }
 
 export default function ProgressScreen() {
+  const router = useRouter();
   const { activityByDate, stats } = useChats();
+  const { switchToTeacher } = useRole();
   const todayKey = toLocalDateKey(new Date());
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
 
@@ -411,6 +414,35 @@ export default function ProgressScreen() {
             })}
           </View>
         </View>
+
+        {/* Workspace Role Switch Card */}
+        <View style={styles.card}>
+          <View style={styles.workspaceHeader}>
+            <View style={[styles.workspaceIcon, { backgroundColor: colors.mintBg }]}>
+              <Ionicons name="easel-outline" size={18} color={colors.primary} />
+            </View>
+            <View style={styles.workspaceInfo}>
+              <Text style={styles.workspaceEyebrow}>РАБОЧЕЕ ПРОСТРАНСТВО</Text>
+              <Text style={styles.cardTitle}>Переключить роль</Text>
+            </View>
+          </View>
+          <Text style={styles.workspaceDesc}>
+            Откройте мастерскую преподавателя «СоЗнание»: конструктор занятий,
+            личный календарь и методического помощника Крократа.
+          </Text>
+          <Pressable
+            onPress={() => {
+              switchToTeacher();
+              router.replace('/teacher');
+            }}
+            style={({ pressed }) => [
+              styles.switchRoleBtn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.switchRoleBtnText}>Я преподаватель →</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -699,5 +731,50 @@ const styles = StyleSheet.create({
   passportFill: {
     height: '100%',
     borderRadius: radii.pill,
+  },
+  workspaceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  workspaceIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  workspaceInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  workspaceEyebrow: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textEyebrow,
+    letterSpacing: 0.8,
+  },
+  workspaceDesc: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.textSecondary,
+  },
+  switchRoleBtn: {
+    backgroundColor: colors.softButton,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchRoleBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  pressed: {
+    opacity: 0.78,
   },
 });

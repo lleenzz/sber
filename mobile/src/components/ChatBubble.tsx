@@ -3,6 +3,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { colors, radii, spacing } from '../theme/tokens';
 import type { ChatMessage } from '../types/chat';
+import { KrokratMascot } from './KrokratMascot';
 import { RichMathText } from './RichMathText';
 import { VisualWidgetRenderer } from './widgets/VisualWidgetRenderer';
 
@@ -16,6 +17,12 @@ export function ChatBubble({ message, accentColor }: ChatBubbleProps) {
 
   return (
     <View style={[styles.row, isUser ? styles.rowUser : styles.rowTutor]}>
+      {!isUser ? (
+        <View style={styles.tutorHeader}>
+          <KrokratMascot variant="think" size="avatar" />
+          <Text style={styles.tutorName}>Крократ</Text>
+        </View>
+      ) : null}
       <View
         style={[
           styles.bubble,
@@ -62,9 +69,27 @@ export function ChatBubble({ message, accentColor }: ChatBubbleProps) {
           )
         ) : null}
 
-        <RichMathText text={message.text} codeColor={accentColor} />
+        {!isUser && message.studentContext?.trim() ? (
+          <View style={styles.contextBox}>
+            <View style={styles.contextHeader}>
+              <Ionicons
+                name="layers-outline"
+                size={12}
+                color={colors.textEyebrow}
+              />
+              <Text style={styles.contextLabel}>Твои рассуждения</Text>
+            </View>
+            <RichMathText
+              text={message.studentContext.trim()}
+              style={styles.contextText}
+              codeColor={accentColor}
+            />
+          </View>
+        ) : null}
 
         {message.widget ? <VisualWidgetRenderer widget={message.widget} /> : null}
+
+        <RichMathText text={message.text} codeColor={accentColor} />
       </View>
     </View>
   );
@@ -81,6 +106,17 @@ const styles = StyleSheet.create({
   },
   rowTutor: {
     alignItems: 'flex-start',
+  },
+  tutorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginBottom: spacing.xs,
+  },
+  tutorName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.brandPurpleDark,
   },
   bubble: {
     maxWidth: '88%',
@@ -150,5 +186,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textPrimary,
     flexShrink: 1,
+  },
+  contextBox: {
+    backgroundColor: colors.surfaceSubtle,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.progressFill,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: 3,
+  },
+  contextHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  contextLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textEyebrow,
+    letterSpacing: 0.3,
+  },
+  contextText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textSecondary,
   },
 });

@@ -16,13 +16,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiSettingsModal } from '../../src/components/ApiSettingsModal';
 import { EurekaLogo } from '../../src/components/EurekaLogo';
+import { KrokratMascot } from '../../src/components/KrokratMascot';
 import {
   addDays,
   toLocalDateKey,
   useChats,
 } from '../../src/context/ChatsContext';
 import { getErrorMessage } from '../../src/services/api';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../../src/theme/tokens';
 import type { MessageAttachment, SubjectId } from '../../src/types/chat';
 import {
   pickDocumentFile,
@@ -30,7 +31,7 @@ import {
   takePhotoWithCamera,
 } from '../../src/utils/attachments';
 
-const SUBJECTS: SubjectId[] = ['physics', 'math', 'cs'];
+const SUBJECTS: SubjectId[] = SUBJECT_ORDER;
 
 const WEEKDAYS_UPPER = [
   'ВОСКРЕСЕНЬЕ',
@@ -85,7 +86,7 @@ export default function HomeTabScreen() {
   const router = useRouter();
   const { sessions, activityByDate, stats, createChat } = useChats();
 
-  const [subject, setSubject] = useState<SubjectId>('physics');
+  const [subject, setSubject] = useState<SubjectId>('math');
   const [taskText, setTaskText] = useState('');
   const [attachment, setAttachment] = useState<MessageAttachment | undefined>(
     undefined,
@@ -181,6 +182,7 @@ export default function HomeTabScreen() {
     try {
       const session = await createChat({
         subject,
+        module: 'custom',
         initialTaskText: taskText.trim(),
         initialAttachment: attachment,
       });
@@ -201,7 +203,7 @@ export default function HomeTabScreen() {
     setLastFailedAction(null);
     setIsCreating(true);
     try {
-      const session = await createChat({ subject });
+      const session = await createChat({ subject, module: 'custom' });
       router.push(`/chat/${session.id}`);
     } catch (error) {
       setLastFailedAction({ mode: 'empty', origin });
@@ -262,8 +264,15 @@ export default function HomeTabScreen() {
   );
 
   const activeMeta = activeSession ? SUBJECT_META[activeSession.subject] : null;
-  const activeRatio = activeSession
-    ? Math.min(1, activeSession.currentStep / Math.max(activeSession.totalSteps, 1))
+  const activePercent = activeSession
+    ? typeof activeSession.visibleProgress === 'number'
+      ? Math.max(0, Math.min(100, Math.round(activeSession.visibleProgress)))
+      : Math.round(
+          Math.min(
+            1,
+            activeSession.currentStep / Math.max(activeSession.totalSteps, 1),
+          ) * 100,
+        )
     : 0;
 
   return (
@@ -279,7 +288,7 @@ export default function HomeTabScreen() {
             onLongPress={() => setApiSettingsOpen(true)}
             delayLongPress={600}
             hitSlop={8}
-            accessibilityLabel="эврика."
+            accessibilityLabel="СоЗнание"
             style={({ pressed }) => pressed && styles.pressed}
           >
             <EurekaLogo />
@@ -297,15 +306,18 @@ export default function HomeTabScreen() {
           </Pressable>
         </View>
 
-        {/* Editorial Headline */}
+        {/* Editorial Headline + Krokrat greeting */}
         <View style={styles.editorialHeader}>
-          <Text style={styles.eyebrow}>{getTodayEyebrow()}</Text>
-          <Text style={styles.heroHeadline}>
-            Время понять<Text style={styles.headlineDot}>.</Text>
-          </Text>
-          <Text style={styles.heroSubline}>
-            Маленькие шаги. Большие открытия.
-          </Text>
+          <View style={styles.editorialTextCol}>
+            <Text style={styles.eyebrow}>{getTodayEyebrow()}</Text>
+            <Text style={styles.heroHeadline}>
+              Время понять<Text style={styles.headlineDot}>.</Text>
+            </Text>
+            <Text style={styles.heroSubline}>
+              Маленькие шаги. Большие открытия.
+            </Text>
+          </View>
+          <KrokratMascot variant="wave" size="card" />
         </View>
 
         {/* Hero Card (#245C44) */}
@@ -326,19 +338,27 @@ export default function HomeTabScreen() {
               <View style={styles.heroProgressBlock}>
                 <View style={styles.heroProgressRow}>
                   <Text style={styles.heroProgressLabel}>
-                    {activeSession.currentStep === 0
+                    {activeSession.awaitingTask || activeSession.currentStep === 0
                       ? 'Ожидает условие задачи'
-                      : `Шаг ${activeSession.currentStep} из ${activeSession.totalSteps}`}
+                      : typeof activeSession.visibleProgress === 'number'
+                        ? 'Прогресс разбора'
+                        : `Шаг ${activeSession.currentStep} из ${activeSession.totalSteps}`}
                   </Text>
-                  <Text style={styles.heroProgressPct}>
-                    {Math.round(activeRatio * 100)}%
-                  </Text>
+                  <Text style={styles.heroProgressPct}>{activePercent}%</Text>
                 </View>
                 <View style={styles.heroTrack}>
                   <View
                     style={[
                       styles.heroFill,
-                      { width: `${Math.max(activeRatio * 100, activeSession.currentStep === 0 ? 8 : 12)}%` },
+                      {
+                        width: `${Math.max(
+                          activePercent,
+                          activeSession.awaitingTask ||
+                            activeSession.currentStep === 0
+                            ? 8
+                            : 12,
+                        )}%`,
+                      },
                     ]}
                   />
                 </View>
@@ -635,6 +655,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   editorialHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  editorialTextCol: {
+    flex: 1,
     gap: spacing.xs,
   },
   eyebrow: {

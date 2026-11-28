@@ -1,7 +1,7 @@
 import type { SubjectId } from '../types/chat';
 
 export const colors = {
-  // Core editorial paper palette («эврика.»)
+  // Core editorial paper palette («СоЗнание»)
   background: '#F6F7F2',
   surface: '#FFFFFF',
   surfaceSubtle: '#F9FAF7',
@@ -10,6 +10,12 @@ export const colors = {
   border: '#E4E8DF',
   borderSubtle: '#E4E8DF',
   inputBorder: '#DCE3D8',
+
+  // Brand & mascot tokens (Крократ / «СоЗнание»)
+  brandPurple: '#4E426D',
+  brandPurpleDark: '#2F264A',
+  brandLavender: '#B9A2E8',
+  brandLavenderSurface: '#F3EEFF',
 
   // Typography
   textPrimary: '#20352C',
@@ -93,6 +99,8 @@ export const radii = {
   pill: 999,
 } as const;
 
+export const SUBJECT_ORDER: SubjectId[] = ['math', 'physics', 'cs'];
+
 export const SUBJECT_META: Record<
   SubjectId,
   {
@@ -104,6 +112,14 @@ export const SUBJECT_META: Record<
     icon: string;
   }
 > = {
+  math: {
+    id: 'math',
+    label: 'Математика',
+    shortLabel: 'Математика',
+    accent: colors.lavenderText,
+    muted: colors.lavenderBg,
+    icon: 'analytics-outline',
+  },
   physics: {
     id: 'physics',
     label: 'Физика',
@@ -111,14 +127,6 @@ export const SUBJECT_META: Record<
     accent: colors.blueText,
     muted: colors.blueBg,
     icon: 'planet-outline',
-  },
-  math: {
-    id: 'math',
-    label: 'Вышмат',
-    shortLabel: 'Вышмат',
-    accent: colors.lavenderText,
-    muted: colors.lavenderBg,
-    icon: 'analytics-outline',
   },
   cs: {
     id: 'cs',

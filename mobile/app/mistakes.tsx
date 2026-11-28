@@ -11,16 +11,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useChats } from '../src/context/ChatsContext';
-import { SUBJECT_META, colors, radii, spacing } from '../src/theme/tokens';
+import { SUBJECT_META, SUBJECT_ORDER, colors, radii, spacing } from '../src/theme/tokens';
 import type { MistakeLogEntry, SubjectId } from '../src/types/chat';
 
 type SubjectFilter = 'all' | SubjectId;
 
 const FILTERS: Array<{ id: SubjectFilter; label: string }> = [
   { id: 'all', label: 'Все' },
-  { id: 'physics', label: 'Физика' },
-  { id: 'math', label: 'Вышмат' },
-  { id: 'cs', label: 'Информатика' },
+  ...SUBJECT_ORDER.map(id => ({ id, label: SUBJECT_META[id].label })),
 ];
 
 function formatDateTime(iso: string): string {

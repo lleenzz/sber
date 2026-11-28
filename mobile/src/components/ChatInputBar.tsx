@@ -23,6 +23,7 @@ interface ChatInputBarProps {
   disabled?: boolean;
   isSending?: boolean;
   hasTaskCondition: boolean;
+  stuckDisabled?: boolean;
   restoredDraft?: {
     id: string;
     text: string;
@@ -47,6 +48,7 @@ export function ChatInputBar({
   disabled = false,
   isSending = false,
   hasTaskCondition,
+  stuckDisabled = false,
   restoredDraft,
   clearDraftOnSuccess,
   onSend,
@@ -215,11 +217,11 @@ export function ChatInputBar({
 
         <Pressable
           onPress={onStuck}
-          disabled={disabled || isSending}
+          disabled={disabled || isSending || stuckDisabled}
           style={({ pressed }) => [
             styles.stuckBtn,
-            (disabled || isSending) && styles.btnDisabled,
-            pressed && styles.chipPressed,
+            (disabled || isSending || stuckDisabled) && styles.btnDisabled,
+            pressed && !(disabled || isSending || stuckDisabled) && styles.chipPressed,
           ]}
         >
           <Ionicons
