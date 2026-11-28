@@ -1,14 +1,21 @@
 {
   "expo": {
-    "name": "Сократовский тутор",
+    "name": "эврика.",
     "slug": "physics-tutor",
-    "platforms": ["ios", "android"],
+    "scheme": "evrika",
+    "platforms": ["ios", "android", "web"],
     "userInterfaceStyle": "light",
-    "ios": {"bundleIdentifier": "org.physics.tutor"},
+    "backgroundColor": "#F6F7F2",
+    "ios": {
+      "bundleIdentifier": "org.physics.tutor"
+    },
     "android": {
       "package": "org.physics.tutor",
       "softwareKeyboardLayoutMode": "resize"
     },
-    "plugins": ["expo-secure-store"]
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": ["expo-router", "expo-secure-store"]
   }
 }
