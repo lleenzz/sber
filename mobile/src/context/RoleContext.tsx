@@ -10,29 +10,37 @@ import React, {
 import type { UserRole } from '../types/teacher';
 
 const ROLE_STORAGE_KEY = '@eureka/user_role_v1';
+export const ONBOARDING_SEEN_KEY = '@soznanie/onboarding_seen_v1';
 
 interface RoleContextValue {
   role: UserRole;
   isRoleLoaded: boolean;
+  hasSeenOnboarding: boolean;
   setRole: (next: UserRole) => void;
   switchToTeacher: () => void;
   switchToStudent: () => void;
+  completeOnboarding: (chosenRole: UserRole) => Promise<void>;
 }
 
 const RoleContext = createContext<RoleContextValue | null>(null);
 
 export function RoleProvider({ children }: { children: React.ReactNode }) {
   const [role, setRoleState] = useState<UserRole>('student');
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
   const [isRoleLoaded, setIsRoleLoaded] = useState(false);
 
   useEffect(() => {
     let mounted = true;
-    AsyncStorage.getItem(ROLE_STORAGE_KEY)
-      .then(raw => {
+    Promise.all([
+      AsyncStorage.getItem(ROLE_STORAGE_KEY),
+      AsyncStorage.getItem(ONBOARDING_SEEN_KEY),
+    ])
+      .then(([rawRole, rawSeen]) => {
         if (!mounted) return;
-        if (raw === 'teacher' || raw === 'student') {
-          setRoleState(raw);
+        if (rawRole === 'teacher' || rawRole === 'student') {
+          setRoleState(rawRole);
         }
+        setHasSeenOnboarding(rawSeen === 'true');
       })
       .catch(() => {})
       .finally(() => {
@@ -57,15 +65,38 @@ export function RoleProvider({ children }: { children: React.ReactNode }) {
     setRole('student');
   }, [setRole]);
 
+  const completeOnboarding = useCallback(async (chosenRole: UserRole) => {
+    setRoleState(chosenRole);
+    setHasSeenOnboarding(true);
+    try {
+      await Promise.all([
+        AsyncStorage.setItem(ROLE_STORAGE_KEY, chosenRole),
+        AsyncStorage.setItem(ONBOARDING_SEEN_KEY, 'true'),
+      ]);
+    } catch {
+      // Non-fatal: in-memory state already updated
+    }
+  }, []);
+
   const value = useMemo<RoleContextValue>(
     () => ({
       role,
       isRoleLoaded,
+      hasSeenOnboarding,
       setRole,
       switchToTeacher,
       switchToStudent,
+      completeOnboarding,
     }),
-    [isRoleLoaded, role, setRole, switchToStudent, switchToTeacher],
+    [
+      completeOnboarding,
+      hasSeenOnboarding,
+      isRoleLoaded,
+      role,
+      setRole,
+      switchToStudent,
+      switchToTeacher,
+    ],
   );
 
   return <RoleContext.Provider value={value}>{children}</RoleContext.Provider>;

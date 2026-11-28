@@ -33,9 +33,17 @@ function TabIcon({
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 10);
-  const { role, isRoleLoaded } = useRole();
+  const { role, isRoleLoaded, hasSeenOnboarding } = useRole();
 
-  if (isRoleLoaded && role === 'teacher') {
+  if (!isRoleLoaded) {
+    return <View style={{ flex: 1, backgroundColor: colors.background }} />;
+  }
+
+  if (!hasSeenOnboarding) {
+    return <Redirect href="/welcome" />;
+  }
+
+  if (role === 'teacher') {
     return <Redirect href="/teacher" />;
   }
 

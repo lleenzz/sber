@@ -443,6 +443,28 @@ export default function ProgressScreen() {
             <Text style={styles.switchRoleBtnText}>Я преподаватель →</Text>
           </Pressable>
         </View>
+
+        <Pressable
+          onPress={() => router.push('/welcome')}
+          style={({ pressed }) => [
+            styles.welcomePreviewBtn,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Ionicons
+            name="sparkles-outline"
+            size={16}
+            color={colors.brandPurple}
+          />
+          <Text style={styles.welcomePreviewText}>
+            Показать приветственный экран
+          </Text>
+          <Ionicons
+            name="chevron-forward"
+            size={16}
+            color={colors.textMuted}
+          />
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
@@ -780,6 +802,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: colors.primary,
+  },
+  welcomePreviewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+  },
+  welcomePreviewText: {
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.brandPurpleDark,
   },
   pressed: {
     opacity: 0.78,

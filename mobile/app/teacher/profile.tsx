@@ -140,7 +140,11 @@ export default function TeacherProfileScreen() {
 
             <Pressable
               onPress={() => setSettingsOpen(true)}
-              style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.menuRow,
+                styles.menuRowBorder,
+                pressed && styles.pressed,
+              ]}
             >
               <View style={[styles.menuIcon, { backgroundColor: colors.mintBg }]}>
                 <Ionicons
@@ -152,6 +156,37 @@ export default function TeacherProfileScreen() {
               <View style={styles.menuTextCol}>
                 <Text style={styles.menuTitle}>Настройки</Text>
                 <Text style={styles.menuSub}>Цель и уведомления</Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textMuted}
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/welcome')}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.pressed]}
+            >
+              <View
+                style={[
+                  styles.menuIcon,
+                  { backgroundColor: colors.brandLavenderSurface },
+                ]}
+              >
+                <Ionicons
+                  name="sparkles-outline"
+                  size={18}
+                  color={colors.brandPurple}
+                />
+              </View>
+              <View style={styles.menuTextCol}>
+                <Text style={styles.menuTitle}>
+                  Показать приветственный экран
+                </Text>
+                <Text style={styles.menuSub}>
+                  Выбор роли и знакомство с «СоЗнанием»
+                </Text>
               </View>
               <Ionicons
                 name="chevron-forward"
