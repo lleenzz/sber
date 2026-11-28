@@ -103,13 +103,13 @@ export function TaskConditionModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    backgroundColor: 'rgba(32, 53, 44, 0.38)',
     justifyContent: 'center',
     padding: spacing.lg,
   },
   sheet: {
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    borderRadius: radii.card,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
@@ -160,9 +160,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surfaceSubtle,
     padding: spacing.md,
-    borderRadius: radii.sm,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
   },
   doneBtn: {
     backgroundColor: colors.primary,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
     paddingVertical: spacing.md,
     alignItems: 'center',
   },

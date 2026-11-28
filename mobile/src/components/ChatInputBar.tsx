@@ -52,7 +52,7 @@ export function ChatInputBar({
     !disabled && !isSending && (text.trim().length > 0 || Boolean(attachment));
 
   const handleInsertSymbol = (sym: string) => {
-    setText(prev => (prev.length > 0 && !prev.endsWith(' ') ? `${prev}${sym}` : `${prev}${sym}`));
+    setText(prev => `${prev}${sym}`);
   };
 
   const handleSend = () => {
@@ -110,7 +110,7 @@ export function ChatInputBar({
       {attachMenuOpen ? (
         <View style={styles.attachMenu}>
           <Pressable style={styles.attachOption} onPress={handleAttachCamera}>
-            <Ionicons name="camera-outline" size={16} color={colors.physics} />
+            <Ionicons name="camera-outline" size={16} color={colors.blueText} />
             <Text style={styles.attachOptionText}>Камера</Text>
           </Pressable>
           <Pressable style={styles.attachOption} onPress={handleAttachGallery}>
@@ -121,7 +121,7 @@ export function ChatInputBar({
             <Ionicons
               name="document-text-outline"
               size={16}
-              color={colors.math}
+              color={colors.lavenderText}
             />
             <Text style={styles.attachOptionText}>Файл (.pdf/.txt)</Text>
           </Pressable>
@@ -184,7 +184,11 @@ export function ChatInputBar({
             pressed && styles.chipPressed,
           ]}
         >
-          <Ionicons name="help-buoy-outline" size={15} color={colors.warning} />
+          <Ionicons
+            name="help-buoy-outline"
+            size={15}
+            color={colors.antiCheatText}
+          />
           <Text style={styles.stuckBtnText}>Я в тупике</Text>
         </Pressable>
 
@@ -234,7 +238,7 @@ const styles = StyleSheet.create({
   wrapper: {
     backgroundColor: colors.surface,
     borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
     paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
     gap: spacing.sm,
@@ -244,9 +248,9 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   symbolChip: {
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
@@ -269,10 +273,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.elevated,
-    borderRadius: radii.pill,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
@@ -286,8 +290,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.elevated,
-    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.sm,
@@ -314,16 +318,16 @@ const styles = StyleSheet.create({
   iconBtn: {
     width: 40,
     height: 40,
-    borderRadius: radii.pill,
-    backgroundColor: colors.elevated,
+    borderRadius: radii.md,
+    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconBtnActive: {
     borderColor: colors.primary,
-    backgroundColor: colors.primaryMuted,
+    backgroundColor: colors.mintBg,
   },
   stuckBtn: {
     height: 40,
@@ -331,15 +335,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    backgroundColor: colors.warningMuted,
-    borderWidth: 1,
-    borderColor: 'rgba(253, 214, 99, 0.35)',
+    borderRadius: radii.md,
+    backgroundColor: colors.sandBg,
   },
   stuckBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.warning,
+    color: colors.antiCheatText,
   },
   btnDisabled: {
     opacity: 0.45,
@@ -348,11 +350,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     maxHeight: 112,
-    backgroundColor: colors.elevated,
-    borderRadius: radii.lg,
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: spacing.lg,
+    borderColor: colors.inputBorder,
+    paddingHorizontal: spacing.md,
     justifyContent: 'center',
   },
   input: {
@@ -363,7 +365,7 @@ const styles = StyleSheet.create({
   sendBtn: {
     width: 40,
     height: 40,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -372,7 +374,5 @@ const styles = StyleSheet.create({
   },
   sendBtnDisabled: {
     backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
   },
 });

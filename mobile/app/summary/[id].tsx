@@ -23,7 +23,7 @@ export default function SummaryScreen() {
           style={styles.primaryBtn}
           onPress={() => router.replace('/')}
         >
-          <Text style={styles.primaryBtnText}>Вернуться к списку чатов</Text>
+          <Text style={styles.primaryBtnText}>На главную</Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -41,12 +41,10 @@ export default function SummaryScreen() {
         {/* Success Hero */}
         <View style={styles.heroCard}>
           <View style={styles.heroIcon}>
-            <Ionicons name="checkmark-done" size={28} color={colors.success} />
+            <Ionicons name="checkmark-done" size={28} color={colors.heroButtonText} />
           </View>
-          <View style={[styles.subjectPill, { backgroundColor: meta.muted }]}>
-            <Text style={[styles.subjectPillText, { color: meta.accent }]}>
-              {meta.label}
-            </Text>
+          <View style={styles.subjectPill}>
+            <Text style={styles.subjectPillText}>{meta.label}</Text>
           </View>
           <Text style={styles.heroTitle}>Задача разобрана!</Text>
           <Text style={styles.heroSubtitle}>{session.title}</Text>
@@ -55,21 +53,21 @@ export default function SummaryScreen() {
         {/* Stats Grid */}
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
-            <Text style={[styles.statValue, { color: colors.success }]}>
+            <Text style={[styles.statValue, { color: colors.mintText }]}>
               {summary.totalSteps}/{summary.totalSteps}
             </Text>
             <Text style={styles.statLabel}>Шагов пройдено</Text>
           </View>
 
           <View style={styles.statCard}>
-            <Text style={[styles.statValue, { color: colors.warning }]}>
+            <Text style={[styles.statValue, { color: colors.sandText }]}>
               {summary.antiCheatCount}
             </Text>
             <Text style={styles.statLabel}>Запросов ответа</Text>
           </View>
 
           <View style={styles.statCard}>
-            <Text style={[styles.statValue, { color: colors.primary }]}>
+            <Text style={[styles.statValue, { color: colors.blueText }]}>
               {summary.stuckCount}
             </Text>
             <Text style={styles.statLabel}>Упрощений</Text>
@@ -94,7 +92,7 @@ export default function SummaryScreen() {
             <Ionicons
               name="shield-checkmark-outline"
               size={18}
-              color={colors.success}
+              color={colors.primary}
             />
             <Text style={styles.cardTitle}>Что закрепили в диалоге</Text>
           </View>
@@ -118,7 +116,7 @@ export default function SummaryScreen() {
             ]}
           >
             <Ionicons name="home-outline" size={18} color={colors.onPrimary} />
-            <Text style={styles.primaryBtnText}>Вернуться к списку чатов</Text>
+            <Text style={styles.primaryBtnText}>На главную</Text>
           </Pressable>
 
           <Pressable
@@ -147,10 +145,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   heroCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    borderWidth: 1,
-    borderColor: 'rgba(129, 201, 149, 0.35)',
+    backgroundColor: colors.heroBg,
+    borderRadius: radii.hero,
     padding: spacing.xl,
     alignItems: 'center',
     gap: spacing.sm,
@@ -159,12 +155,13 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: colors.successMuted,
+    backgroundColor: colors.heroButtonBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.xs,
   },
   subjectPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radii.pill,
@@ -172,16 +169,19 @@ const styles = StyleSheet.create({
   subjectPillText: {
     fontSize: 12,
     fontWeight: '700',
+    color: colors.heroText,
   },
   heroTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: colors.textPrimary,
+    color: colors.heroText,
+    letterSpacing: -0.3,
   },
   heroSubtitle: {
     fontSize: 14,
-    color: colors.textSecondary,
+    color: colors.heroTextMuted,
     textAlign: 'center',
+    lineHeight: 20,
   },
   statsRow: {
     flexDirection: 'row',
@@ -190,9 +190,9 @@ const styles = StyleSheet.create({
   statCard: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radii.md,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.md,
     alignItems: 'center',
     gap: spacing.xs,
@@ -203,14 +203,15 @@ const styles = StyleSheet.create({
   },
   statLabel: {
     fontSize: 11,
+    fontWeight: '600',
     color: colors.textSecondary,
     textAlign: 'center',
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radii.md,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.lg,
     gap: spacing.md,
   },
@@ -236,7 +237,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: colors.success,
+    backgroundColor: colors.progressFill,
     marginTop: 7,
   },
   bulletText: {
@@ -255,7 +256,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
     backgroundColor: colors.primary,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.lg,
   },
@@ -267,14 +268,12 @@ const styles = StyleSheet.create({
   secondaryBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.elevated,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.softButton,
+    borderRadius: radii.md,
     paddingVertical: spacing.md,
   },
   secondaryBtnText: {
-    color: colors.textPrimary,
+    color: colors.primary,
     fontSize: 14,
     fontWeight: '700',
   },

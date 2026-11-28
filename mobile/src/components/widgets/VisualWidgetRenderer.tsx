@@ -23,7 +23,9 @@ export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
   if (widget.type === 'math_step') {
     return (
       <View style={styles.card}>
-        <Text style={[styles.title, { color: colors.math }]}>{widget.title}</Text>
+        <Text style={[styles.title, { color: colors.lavenderText }]}>
+          {widget.title}
+        </Text>
         <View style={styles.formulaBox}>
           <Text style={styles.formulaText}>
             {formatMathString(widget.expression)}
@@ -38,22 +40,22 @@ export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
   return (
     <View style={styles.card}>
       <View style={styles.pointerHeader}>
-        <Text style={[styles.title, { color: colors.cs }]}>
+        <Text style={[styles.title, { color: colors.mintText }]}>
           Указатели массива
         </Text>
         <View style={styles.pointerLegend}>
           {widget.left !== undefined ? (
-            <Text style={[styles.pointerTag, { color: colors.primary }]}>
+            <Text style={[styles.pointerTag, { color: colors.blueText }]}>
               L={widget.left}
             </Text>
           ) : null}
           {widget.mid !== undefined ? (
-            <Text style={[styles.pointerTag, { color: colors.warning }]}>
+            <Text style={[styles.pointerTag, { color: colors.sandText }]}>
               M={widget.mid}
             </Text>
           ) : null}
           {widget.right !== undefined ? (
-            <Text style={[styles.pointerTag, { color: colors.cs }]}>
+            <Text style={[styles.pointerTag, { color: colors.mintText }]}>
               R={widget.right}
             </Text>
           ) : null}
@@ -92,9 +94,9 @@ export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
                 style={[
                   styles.cellPointers,
                   isMid
-                    ? { color: colors.warning }
+                    ? { color: colors.sandText }
                     : badges.length > 0
-                      ? { color: colors.cs }
+                      ? { color: colors.mintText }
                       : { color: 'transparent' },
                 ]}
               >
@@ -115,10 +117,10 @@ export function VisualWidgetRenderer({ widget }: VisualWidgetRendererProps) {
 const styles = StyleSheet.create({
   card: {
     marginTop: spacing.sm,
-    backgroundColor: colors.background,
-    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.md,
     gap: spacing.sm,
   },
@@ -127,8 +129,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   formulaBox: {
-    backgroundColor: colors.elevated,
-    borderRadius: radii.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderWidth: 1,
@@ -180,17 +182,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cellInWindow: {
-    backgroundColor: colors.csMuted,
-    borderColor: colors.cs,
+    backgroundColor: colors.mintBg,
+    borderColor: colors.progressFill,
   },
   cellMid: {
-    backgroundColor: colors.warningMuted,
-    borderColor: colors.warning,
+    backgroundColor: colors.sandBg,
+    borderColor: colors.sandText,
   },
   cellVal: {
     fontFamily: monoFont,

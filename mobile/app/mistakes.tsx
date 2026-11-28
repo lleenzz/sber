@@ -10,9 +10,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useChats } from '../../src/context/ChatsContext';
-import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
-import type { MistakeLogEntry, SubjectId } from '../../src/types/chat';
+import { useChats } from '../src/context/ChatsContext';
+import { SUBJECT_META, colors, radii, spacing } from '../src/theme/tokens';
+import type { MistakeLogEntry, SubjectId } from '../src/types/chat';
 
 type SubjectFilter = 'all' | SubjectId;
 
@@ -64,7 +64,6 @@ export default function MistakesScreen() {
           item.resolved && styles.cardResolved,
         ]}
       >
-        {/* Top Row */}
         <View style={styles.cardTopRow}>
           <View style={[styles.subjectBadge, { backgroundColor: meta.muted }]}>
             <Text style={[styles.subjectText, { color: meta.accent }]}>
@@ -78,37 +77,34 @@ export default function MistakesScreen() {
           {item.topic}
         </Text>
 
-        {/* Mistake Block */}
-        <View style={styles.infoBox}>
+        <View style={[styles.infoBox, styles.mistakeBox]}>
           <View style={styles.infoLabelRow}>
             <Ionicons
               name="alert-circle-outline"
               size={14}
-              color={colors.warning}
+              color={colors.sandText}
             />
-            <Text style={[styles.infoLabel, { color: colors.warning }]}>
+            <Text style={[styles.infoLabel, { color: colors.sandText }]}>
               Что пошло не так
             </Text>
           </View>
           <Text style={styles.infoText}>{item.mistakeText}</Text>
         </View>
 
-        {/* Insight Block */}
-        <View style={styles.infoBox}>
+        <View style={[styles.infoBox, styles.insightBox]}>
           <View style={styles.infoLabelRow}>
             <Ionicons
               name="bulb-outline"
               size={14}
-              color={colors.success}
+              color={colors.mintText}
             />
-            <Text style={[styles.infoLabel, { color: colors.success }]}>
+            <Text style={[styles.infoLabel, { color: colors.mintText }]}>
               К какому выводу пришли
             </Text>
           </View>
           <Text style={styles.infoText}>{item.insightText}</Text>
         </View>
 
-        {/* Actions */}
         <View style={styles.actionsRow}>
           <Pressable
             onPress={() => toggleMistakeResolved(item.id)}
@@ -121,12 +117,12 @@ export default function MistakesScreen() {
             <Ionicons
               name={item.resolved ? 'checkbox' : 'square-outline'}
               size={17}
-              color={item.resolved ? colors.success : colors.textSecondary}
+              color={item.resolved ? colors.mintText : colors.textSecondary}
             />
             <Text
               style={[
                 styles.resolveBtnText,
-                item.resolved && { color: colors.success },
+                item.resolved && { color: colors.mintText },
               ]}
             >
               Разобрано
@@ -157,10 +153,22 @@ export default function MistakesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.headerBlock}>
-        <View style={styles.headerTitleRow}>
-          <Text style={styles.screenTitle}>Ошибки</Text>
+        <View style={styles.navRow}>
+          <Pressable
+            onPress={() => router.back()}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.backBtn,
+              pressed && styles.pressed,
+            ]}
+            accessibilityLabel="Назад"
+          >
+            <Ionicons name="chevron-back" size={18} color={colors.textPrimary} />
+            <Text style={styles.backText}>Назад</Text>
+          </Pressable>
+
           {filtered.length > 0 ? (
             <View style={styles.counterPill}>
               <Text style={styles.counterText}>
@@ -171,11 +179,12 @@ export default function MistakesScreen() {
             </View>
           ) : null}
         </View>
+
+        <Text style={styles.screenTitle}>Дневник ошибок</Text>
         <Text style={styles.screenSubtitle}>
-          Автоматический дневник трудных мест и найденных инсайтов
+          Трудные места и выводы, к которым ты пришёл самостоятельно.
         </Text>
 
-        {/* Subject Filter Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -189,7 +198,7 @@ export default function MistakesScreen() {
                 : SUBJECT_META[item.id].accent;
             const muted =
               item.id === 'all'
-                ? colors.primaryMuted
+                ? colors.mintBg
                 : SUBJECT_META[item.id].muted;
 
             return (
@@ -230,7 +239,7 @@ export default function MistakesScreen() {
               <Ionicons
                 name="shield-checkmark-outline"
                 size={28}
-                color={colors.success}
+                color={colors.primary}
               />
             </View>
             <Text style={styles.emptyTitle}>
@@ -260,33 +269,49 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
     gap: spacing.xs,
   },
-  headerTitleRow: {
+  navRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  backText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textPrimary,
   },
   screenTitle: {
     fontSize: 24,
     fontWeight: '800',
     color: colors.textPrimary,
-    letterSpacing: -0.3,
+    letterSpacing: -0.5,
   },
   counterPill: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.sandBg,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
-    paddingVertical: 4,
+    paddingVertical: 5,
   },
   counterText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.textSecondary,
+    color: colors.sandText,
   },
   screenSubtitle: {
     fontSize: 13,
     color: colors.textSecondary,
+    lineHeight: 18,
   },
   filtersRow: {
     paddingTop: spacing.sm,
@@ -294,10 +319,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   filterChip: {
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.pill,
+    borderColor: colors.border,
+    borderRadius: radii.chip,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
@@ -314,14 +339,14 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radii.xl,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.lg,
     gap: spacing.md,
   },
   cardResolved: {
-    borderColor: 'rgba(129, 201, 149, 0.3)',
+    borderColor: '#BFD7C2',
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -348,10 +373,19 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   infoBox: {
-    backgroundColor: colors.elevated,
     borderRadius: radii.md,
     padding: spacing.md,
     gap: spacing.xs,
+  },
+  mistakeBox: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  insightBox: {
+    backgroundColor: colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   infoLabelRow: {
     flexDirection: 'row',
@@ -377,16 +411,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.pill,
+    backgroundColor: colors.softButton,
+    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   resolveBtnDone: {
-    backgroundColor: colors.successMuted,
-    borderColor: 'rgba(129, 201, 149, 0.35)',
+    backgroundColor: colors.mintBg,
   },
   resolveBtnText: {
     fontSize: 13,
@@ -397,8 +428,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.primaryMuted,
-    borderRadius: radii.pill,
+    backgroundColor: colors.mintBg,
+    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
@@ -416,9 +447,9 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     backgroundColor: colors.surface,
-    borderRadius: radii.xl,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.xxl,
     alignItems: 'center',
     gap: spacing.sm,
@@ -428,7 +459,7 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: radii.pill,
-    backgroundColor: colors.successMuted,
+    backgroundColor: colors.mintBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.xs,

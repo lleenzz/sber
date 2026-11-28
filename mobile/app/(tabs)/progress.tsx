@@ -12,6 +12,20 @@ import type { SubjectId } from '../../src/types/chat';
 
 const WEEKS_COUNT = 14;
 const WEEKDAY_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+const MONTHS_SHORT = [
+  'Янв',
+  'Фев',
+  'Мар',
+  'Апр',
+  'Май',
+  'Июн',
+  'Июл',
+  'Авг',
+  'Сен',
+  'Окт',
+  'Ноя',
+  'Дек',
+];
 const MONTHS_GENITIVE = [
   'января',
   'февраля',
@@ -46,11 +60,11 @@ function formatReadableDate(dateKey: string): string {
 }
 
 function getHeatColor(count: number): string {
-  if (count <= 0) return colors.elevated;
-  if (count <= 2) return 'rgba(138, 180, 248, 0.36)';
-  if (count <= 4) return 'rgba(129, 201, 149, 0.52)';
-  if (count <= 6) return 'rgba(129, 201, 149, 0.78)';
-  return colors.success;
+  if (count <= 0) return '#EBEEE8';
+  if (count <= 2) return '#CBE0CB';
+  if (count <= 4) return '#8FBE95';
+  if (count <= 6) return '#589265';
+  return '#225B43';
 }
 
 interface HeatmapCell {
@@ -65,23 +79,39 @@ export default function ProgressScreen() {
   const todayKey = toLocalDateKey(new Date());
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
 
-  // Build 14-week grid aligned Monday (row 0) .. Sunday (row 6)
-  const heatmapWeeks = useMemo(() => {
+  const activeDaysCount = useMemo(
+    () => Object.values(activityByDate).filter(v => v > 0).length,
+    [activityByDate],
+  );
+
+  const { heatmapWeeks, monthHeaders } = useMemo(() => {
     const today = new Date();
     const todayMidnight = new Date(
       today.getFullYear(),
       today.getMonth(),
       today.getDate(),
     );
-    const todayWeekdayIdx = (todayMidnight.getDay() + 6) % 7; // Mon=0..Sun=6
+    const todayWeekdayIdx = (todayMidnight.getDay() + 6) % 7;
     const startMonday = addDays(
       todayMidnight,
       -(todayWeekdayIdx + (WEEKS_COUNT - 1) * 7),
     );
 
     const weeks: HeatmapCell[][] = [];
+    const headers: string[] = [];
+    let lastMonth = -1;
+
     for (let w = 0; w < WEEKS_COUNT; w++) {
       const col: HeatmapCell[] = [];
+      const colDate = addDays(startMonday, w * 7);
+      const colMonth = colDate.getMonth();
+      if (colMonth !== lastMonth) {
+        headers.push(MONTHS_SHORT[colMonth]);
+        lastMonth = colMonth;
+      } else {
+        headers.push('');
+      }
+
       for (let d = 0; d < 7; d++) {
         const cellDate = addDays(startMonday, w * 7 + d);
         const key = toLocalDateKey(cellDate);
@@ -95,10 +125,9 @@ export default function ProgressScreen() {
       }
       weeks.push(col);
     }
-    return weeks;
+    return { heatmapWeeks: weeks, monthHeaders: headers };
   }, [activityByDate, todayKey]);
 
-  // Current week Mon..Sun bar chart data
   const weekBars = useMemo(() => {
     const today = new Date();
     const todayMidnight = new Date(
@@ -122,11 +151,7 @@ export default function ProgressScreen() {
       };
     });
 
-    const maxVal = Math.max(
-      4,
-      ...items.map(item => item.count),
-    );
-
+    const maxVal = Math.max(4, ...items.map(item => item.count));
     return { items, maxVal };
   }, [activityByDate, todayKey]);
 
@@ -138,55 +163,64 @@ export default function ProgressScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
         <View style={styles.headerBlock}>
-          <Text style={styles.screenTitle}>Прогресс</Text>
+          <Text style={styles.screenTitle}>Твой прогресс</Text>
           <Text style={styles.screenSubtitle}>
-            Динамика занятий и глубина понимания по дисциплинам
+            Сравнивай себя с собой, а не с другими.
           </Text>
         </View>
 
-        {/* 3 Compact Metric Cards */}
+        {/* 3 White Metric Cards */}
         <View style={styles.metricsRow}>
           <View style={styles.metricCard}>
-            <View style={[styles.metricIcon, { backgroundColor: colors.warningMuted }]}>
-              <Ionicons name="flame" size={16} color={colors.warning} />
+            <View style={[styles.metricIcon, { backgroundColor: colors.mintBg }]}>
+              <Ionicons name="footsteps-outline" size={16} color={colors.mintText} />
             </View>
-            <Text style={[styles.metricValue, { color: colors.warning }]}>
-              {stats.streakDays}
-            </Text>
-            <Text style={styles.metricLabel}>Серия дней</Text>
+            <Text style={styles.metricValue}>{stats.totalStepsCompleted}</Text>
+            <Text style={styles.metricLabel}>Шагов</Text>
           </View>
 
           <View style={styles.metricCard}>
-            <View style={[styles.metricIcon, { backgroundColor: colors.primaryMuted }]}>
-              <Ionicons name="flash" size={16} color={colors.primary} />
+            <View style={[styles.metricIcon, { backgroundColor: colors.blueBg }]}>
+              <Ionicons name="calendar-outline" size={16} color={colors.blueText} />
             </View>
-            <Text style={[styles.metricValue, { color: colors.primary }]}>
-              {stats.todaySteps}
-            </Text>
-            <Text style={styles.metricLabel}>Шагов сегодня</Text>
+            <Text style={styles.metricValue}>{activeDaysCount}</Text>
+            <Text style={styles.metricLabel}>Активных дней</Text>
           </View>
 
           <View style={styles.metricCard}>
-            <View style={[styles.metricIcon, { backgroundColor: colors.successMuted }]}>
-              <Ionicons name="checkmark-circle" size={16} color={colors.success} />
+            <View style={[styles.metricIcon, { backgroundColor: colors.lavenderBg }]}>
+              <Ionicons name="flame-outline" size={16} color={colors.lavenderText} />
             </View>
-            <Text style={[styles.metricValue, { color: colors.success }]}>
-              {stats.solvedTasksCount}
-            </Text>
-            <Text style={styles.metricLabel}>Решено задач</Text>
+            <Text style={styles.metricValue}>{stats.streakDays}</Text>
+            <Text style={styles.metricLabel}>Серия</Text>
           </View>
         </View>
 
-        {/* Activity Heatmap */}
+        {/* Activity Calendar Heatmap */}
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardTitleGroup}>
-              <Ionicons name="calendar-outline" size={18} color={colors.success} />
-              <Text style={styles.cardTitle}>Тепловая карта активности</Text>
+              <Ionicons name="calendar-outline" size={17} color={colors.primary} />
+              <Text style={styles.cardTitle}>Календарь активности</Text>
             </View>
             <Text style={styles.cardHint}>{WEEKS_COUNT} недель</Text>
+          </View>
+
+          {/* Month labels */}
+          <View style={styles.monthsRow}>
+            <View style={styles.monthSpacer} />
+            <View style={styles.monthsCells}>
+              {monthHeaders.map((label, idx) => (
+                <View key={idx} style={styles.monthCol}>
+                  {label ? (
+                    <Text style={styles.monthLabel} numberOfLines={1}>
+                      {label}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </View>
           </View>
 
           <View style={styles.heatmapBody}>
@@ -239,7 +273,7 @@ export default function ProgressScreen() {
             </View>
 
             <View style={styles.legendRow}>
-              <Text style={styles.legendLabel}>0</Text>
+              <Text style={styles.legendLabel}>Меньше</Text>
               {[0, 1, 3, 5, 7].map(val => (
                 <View
                   key={val}
@@ -249,17 +283,17 @@ export default function ProgressScreen() {
                   ]}
                 />
               ))}
-              <Text style={styles.legendLabel}>7+</Text>
+              <Text style={styles.legendLabel}>Больше</Text>
             </View>
           </View>
         </View>
 
-        {/* 7-Day Native Bar Chart */}
+        {/* Weekly Bar Chart */}
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardTitleGroup}>
-              <Ionicons name="bar-chart-outline" size={18} color={colors.primary} />
-              <Text style={styles.cardTitle}>Активность за 7 дней</Text>
+              <Ionicons name="bar-chart-outline" size={17} color={colors.primary} />
+              <Text style={styles.cardTitle}>Активность за неделю</Text>
             </View>
             <Text style={styles.cardHint}>Пн–Вс</Text>
           </View>
@@ -272,8 +306,8 @@ export default function ProgressScreen() {
               const barColor = bar.isToday
                 ? colors.primary
                 : bar.count > 0
-                  ? colors.success
-                  : colors.elevated;
+                  ? colors.chartBar
+                  : colors.progressTrack;
 
               return (
                 <View key={bar.key} style={styles.barCol}>
@@ -281,7 +315,7 @@ export default function ProgressScreen() {
                     style={[
                       styles.barCount,
                       bar.isToday && { color: colors.primary },
-                      bar.isFuture && { opacity: 0.3 },
+                      bar.isFuture && { opacity: 0.35 },
                     ]}
                   >
                     {bar.isFuture ? '—' : bar.count}
@@ -312,62 +346,70 @@ export default function ProgressScreen() {
         </View>
 
         {/* Subject Mastery Passport */}
-        <View style={styles.passportSection}>
-          <Text style={styles.sectionTitle}>Паспорт понимания по дисциплинам</Text>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Паспорт понимания</Text>
 
-          {SUBJECT_ORDER.map(subjectId => {
-            const meta = SUBJECT_META[subjectId];
-            const subjectStats = stats.bySubject[subjectId];
+          <View style={styles.passportList}>
+            {SUBJECT_ORDER.map(subjectId => {
+              const meta = SUBJECT_META[subjectId];
+              const subjectStats = stats.bySubject[subjectId];
 
-            return (
-              <View key={subjectId} style={styles.passportCard}>
-                <View style={styles.passportTopRow}>
-                  <View
-                    style={[
-                      styles.passportIconBox,
-                      { backgroundColor: meta.muted },
-                    ]}
-                  >
-                    <Ionicons
-                      name={meta.icon as React.ComponentProps<typeof Ionicons>['name']}
-                      size={18}
-                      color={meta.accent}
+              return (
+                <View key={subjectId} style={styles.passportItem}>
+                  <View style={styles.passportTopRow}>
+                    <View
+                      style={[
+                        styles.passportIconBox,
+                        { backgroundColor: meta.muted },
+                      ]}
+                    >
+                      <Ionicons
+                        name={
+                          meta.icon as React.ComponentProps<
+                            typeof Ionicons
+                          >['name']
+                        }
+                        size={17}
+                        color={meta.accent}
+                      />
+                    </View>
+
+                    <View style={styles.passportInfoCol}>
+                      <Text style={styles.passportTitle}>{meta.label}</Text>
+                      <Text style={styles.passportSub}>
+                        Решено: {subjectStats.completedTasks} · Чатов:{' '}
+                        {subjectStats.activeChats}
+                      </Text>
+                    </View>
+
+                    <View style={styles.passportRightCol}>
+                      <Text
+                        style={[styles.passportPercent, { color: meta.accent }]}
+                      >
+                        {subjectStats.progressPercent}%
+                      </Text>
+                      <Text style={styles.passportSteps}>
+                        {subjectStats.totalStepsDone}{' '}
+                        {pluralizeSteps(subjectStats.totalStepsDone)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.passportTrack}>
+                    <View
+                      style={[
+                        styles.passportFill,
+                        {
+                          width: `${subjectStats.progressPercent}%`,
+                          backgroundColor: colors.progressFill,
+                        },
+                      ]}
                     />
                   </View>
-
-                  <View style={styles.passportInfoCol}>
-                    <Text style={styles.passportTitle}>{meta.label}</Text>
-                    <Text style={styles.passportSub}>
-                      Решено задач: {subjectStats.completedTasks} · Чатов:{' '}
-                      {subjectStats.activeChats}
-                    </Text>
-                  </View>
-
-                  <View style={styles.passportRightCol}>
-                    <Text style={[styles.passportPercent, { color: meta.accent }]}>
-                      {subjectStats.progressPercent}%
-                    </Text>
-                    <Text style={styles.passportSteps}>
-                      {subjectStats.totalStepsDone}{' '}
-                      {pluralizeSteps(subjectStats.totalStepsDone)}
-                    </Text>
-                  </View>
                 </View>
-
-                <View style={styles.passportTrack}>
-                  <View
-                    style={[
-                      styles.passportFill,
-                      {
-                        width: `${subjectStats.progressPercent}%`,
-                        backgroundColor: meta.accent,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-            );
-          })}
+              );
+            })}
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -389,14 +431,15 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   screenTitle: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: '800',
     color: colors.textPrimary,
-    letterSpacing: -0.3,
+    letterSpacing: -0.7,
   },
   screenSubtitle: {
-    fontSize: 13,
+    fontSize: 14,
     color: colors.textSecondary,
+    lineHeight: 20,
   },
   metricsRow: {
     flexDirection: 'row',
@@ -405,23 +448,25 @@ const styles = StyleSheet.create({
   metricCard: {
     flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.md,
     alignItems: 'center',
     gap: spacing.xs,
   },
   metricIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: radii.pill,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   metricValue: {
     fontSize: 22,
     fontWeight: '800',
+    color: colors.textPrimary,
+    letterSpacing: -0.5,
   },
   metricLabel: {
     fontSize: 11,
@@ -431,9 +476,9 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radii.xl,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.lg,
     gap: spacing.md,
   },
@@ -448,7 +493,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -456,6 +501,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: colors.textMuted,
+  },
+  monthsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  monthSpacer: {
+    width: 18,
+  },
+  monthsCells: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 4,
+  },
+  monthCol: {
+    flex: 1,
+    overflow: 'visible',
+  },
+  monthLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.textMuted,
+    width: 28,
   },
   heatmapBody: {
     flexDirection: 'row',
@@ -496,7 +564,7 @@ const styles = StyleSheet.create({
   },
   heatCellToday: {
     borderWidth: 1,
-    borderColor: colors.textMuted,
+    borderColor: colors.textSecondary,
   },
   heatCellSelected: {
     borderWidth: 1.5,
@@ -508,9 +576,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingTop: spacing.xs,
+    paddingTop: spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
   },
   selectedDatePill: {
     flexDirection: 'row',
@@ -562,7 +630,7 @@ const styles = StyleSheet.create({
     maxWidth: 26,
     height: 92,
     borderRadius: radii.pill,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.progressTrack,
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
@@ -579,21 +647,11 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '800',
   },
-  passportSection: {
-    gap: spacing.md,
+  passportList: {
+    gap: spacing.lg,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  passportCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    padding: spacing.lg,
-    gap: spacing.md,
+  passportItem: {
+    gap: spacing.sm,
   },
   passportTopRow: {
     flexDirection: 'row',
@@ -601,9 +659,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   passportIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: radii.md,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -625,7 +683,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   passportPercent: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
   passportSteps: {
@@ -633,9 +691,9 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   passportTrack: {
-    height: 8,
+    height: 7,
     borderRadius: radii.pill,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.progressTrack,
     overflow: 'hidden',
   },
   passportFill: {

@@ -9,7 +9,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ChatsProvider>
-        <StatusBar style="light" backgroundColor={colors.background} />
+        <StatusBar style="dark" backgroundColor={colors.background} />
         <Stack
           screenOptions={{
             headerShown: false,
@@ -20,6 +20,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="summary/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="mistakes" options={{ headerShown: false }} />
         </Stack>
       </ChatsProvider>
     </SafeAreaProvider>

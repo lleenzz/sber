@@ -1,35 +1,76 @@
 import type { SubjectId } from '../types/chat';
 
 export const colors = {
-  background: '#131314',
-  surface: '#1E1F20',
-  elevated: '#282A2C',
-  border: '#3C4043',
-  borderSubtle: '#2F3136',
+  // Core editorial paper palette («эврика.»)
+  background: '#F6F7F2',
+  surface: '#FFFFFF',
+  surfaceSubtle: '#F9FAF7',
+  elevated: '#EFF2EC',
+  softButton: '#E8EEE4',
+  border: '#E4E8DF',
+  borderSubtle: '#E4E8DF',
+  inputBorder: '#DCE3D8',
 
-  primary: '#8AB4F8',
-  primaryMuted: 'rgba(138, 180, 248, 0.16)',
-  onPrimary: '#062E6F',
+  // Typography
+  textPrimary: '#20352C',
+  textSecondary: '#758278',
+  textEyebrow: '#6B816F',
+  textMuted: '#89948A',
 
-  physics: '#7DD3FC',
-  physicsMuted: 'rgba(125, 211, 252, 0.16)',
-  math: '#C4B5FD',
-  mathMuted: 'rgba(196, 181, 253, 0.16)',
-  cs: '#6EE7B7',
-  csMuted: 'rgba(110, 231, 183, 0.16)',
+  // Primary & Hero greens
+  primary: '#225B43',
+  primaryMuted: '#DCEBDD',
+  onPrimary: '#FFFFFF',
 
-  success: '#81C995',
-  successMuted: 'rgba(129, 201, 149, 0.16)',
+  heroBg: '#245C44',
+  heroText: '#FFFFFF',
+  heroTextMuted: '#C3DFCA',
+  heroButtonBg: '#E4EFCE',
+  heroButtonText: '#245C44',
 
-  warning: '#FDD663',
-  warningMuted: 'rgba(253, 214, 99, 0.16)',
+  // Progress & charts
+  progressFill: '#65966C',
+  progressTrack: '#E6EBE3',
+  chartBar: '#78A984',
 
-  danger: '#F28B82',
-  dangerMuted: 'rgba(242, 139, 130, 0.16)',
+  // Tab bar
+  tabActiveBg: '#E1EDDC',
+  tabActiveTint: '#225B43',
+  tabInactiveTint: '#89948A',
 
-  textPrimary: '#E3E3E3',
-  textSecondary: '#C4C7C5',
-  textMuted: '#8E918F',
+  // Pastel status & subject tokens
+  mintBg: '#DCEBDD',
+  mintText: '#225B43',
+
+  lavenderBg: '#E8E3F5',
+  lavenderText: '#75639A',
+
+  sandBg: '#F6E8CD',
+  sandText: '#A67532',
+  antiCheatText: '#8A5E1E',
+
+  blueBg: '#DCE9EE',
+  blueText: '#4D7D91',
+
+  neutralNodeBg: '#EFF2EC',
+
+  // Subject accents (high-contrast on light paper)
+  physics: '#4D7D91',
+  physicsMuted: '#DCE9EE',
+  math: '#75639A',
+  mathMuted: '#E8E3F5',
+  cs: '#225B43',
+  csMuted: '#DCEBDD',
+
+  // Semantic states
+  success: '#225B43',
+  successMuted: '#DCEBDD',
+
+  warning: '#A67532',
+  warningMuted: '#F6E8CD',
+
+  danger: '#B45309',
+  dangerMuted: '#F6E8CD',
 } as const;
 
 export const spacing = {
@@ -43,9 +84,12 @@ export const spacing = {
 
 export const radii = {
   sm: 12,
-  md: 16,
-  lg: 20,
-  xl: 24,
+  md: 12,
+  card: 18,
+  lg: 18,
+  hero: 21,
+  xl: 21,
+  chip: 24,
   pill: 999,
 } as const;
 
@@ -64,24 +108,24 @@ export const SUBJECT_META: Record<
     id: 'physics',
     label: 'Физика',
     shortLabel: 'Физика',
-    accent: colors.physics,
-    muted: colors.physicsMuted,
+    accent: colors.blueText,
+    muted: colors.blueBg,
     icon: 'planet-outline',
   },
   math: {
     id: 'math',
     label: 'Вышмат',
     shortLabel: 'Вышмат',
-    accent: colors.math,
-    muted: colors.mathMuted,
+    accent: colors.lavenderText,
+    muted: colors.lavenderBg,
     icon: 'analytics-outline',
   },
   cs: {
     id: 'cs',
     label: 'Информатика',
     shortLabel: 'Инф-ка',
-    accent: colors.cs,
-    muted: colors.csMuted,
+    accent: colors.mintText,
+    muted: colors.mintBg,
     icon: 'code-slash-outline',
   },
 };

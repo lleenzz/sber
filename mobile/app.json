@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "Socratik",
+    "name": "эврика.",
     "slug": "physics-tutor",
-    "scheme": "socratik",
+    "scheme": "evrika",
     "platforms": ["ios", "android", "web"],
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#131314",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F6F7F2",
     "ios": {
       "bundleIdentifier": "org.physics.tutor"
     },

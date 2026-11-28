@@ -8,19 +8,23 @@ interface InclinedPlaneWidgetProps {
   data: InclinedPlaneWidgetData;
 }
 
+const VECTOR_COLORS = {
+  gravity: '#B45309',
+  normal: '#3B6E8C',
+  friction: '#6D5B97',
+  axes: '#225B43',
+} as const;
+
 const LAYER_LABELS: Record<PhysicsForceLayer, { label: string; color: string }> = {
-  gravity: { label: 'mg', color: '#FB7185' },
-  normal: { label: 'N', color: colors.physics },
-  friction: { label: 'Fтр', color: colors.warning },
-  axes: { label: 'OX / OY', color: colors.cs },
+  gravity: { label: 'mg', color: VECTOR_COLORS.gravity },
+  normal: { label: 'N', color: VECTOR_COLORS.normal },
+  friction: { label: 'Fтр', color: VECTOR_COLORS.friction },
+  axes: { label: 'OX / OY', color: VECTOR_COLORS.axes },
 };
 
 export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
   const has = (layer: PhysicsForceLayer) => data.activeLayers.includes(layer);
 
-  // Geometry for a 30-degree inclined plane in viewBox 0..280 x 0..175
-  // Ramp: A(30, 145) -> B(250, 145) -> C(250, 45)
-  // Slope angle ~ 24.4 deg for clean readability
   const cx = 148;
   const cy = 78;
 
@@ -50,16 +54,16 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
         {/* Ground & Ramp */}
         <Polygon
           points="26,146 250,146 250,44"
-          fill="rgba(56, 189, 248, 0.08)"
-          stroke={colors.border}
-          strokeWidth={2}
+          fill="#EAF1EC"
+          stroke={colors.textPrimary}
+          strokeWidth={1.8}
         />
         <Line
           x1={16}
           y1={146}
           x2={264}
           y2={146}
-          stroke={colors.textMuted}
+          stroke={colors.textPrimary}
           strokeWidth={1.5}
         />
 
@@ -67,15 +71,15 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
         <Path
           d="M 74 146 A 48 48 0 0 0 69 127"
           fill="none"
-          stroke={colors.physics}
+          stroke={VECTOR_COLORS.normal}
           strokeWidth={1.5}
         />
         <SvgText
           x={82}
           y={139}
-          fill={colors.physics}
+          fill={VECTOR_COLORS.normal}
           fontSize={12}
-          fontWeight="600"
+          fontWeight="700"
         >
           α
         </SvgText>
@@ -83,42 +87,40 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
         {/* Coordinate axes OX / OY */}
         {has('axes') && (
           <G transform={`translate(${cx}, ${cy}) rotate(-24.5)`}>
-            {/* OX down the slope */}
             <Line
               x1={-56}
               y1={0}
               x2={64}
               y2={0}
-              stroke={colors.cs}
-              strokeWidth={1.4}
+              stroke={VECTOR_COLORS.axes}
+              strokeWidth={1.5}
               strokeDasharray="4,3"
             />
-            <Polygon points="-58,0 -51,-3 -51,3" fill={colors.cs} />
+            <Polygon points="-58,0 -51,-3 -51,3" fill={VECTOR_COLORS.axes} />
             <SvgText
               x={-68}
               y={-5}
-              fill={colors.cs}
+              fill={VECTOR_COLORS.axes}
               fontSize={10}
               fontWeight="700"
             >
               OX
             </SvgText>
 
-            {/* OY perpendicular up */}
             <Line
               x1={0}
               y1={-54}
               x2={0}
               y2={42}
-              stroke={colors.cs}
-              strokeWidth={1.4}
+              stroke={VECTOR_COLORS.axes}
+              strokeWidth={1.5}
               strokeDasharray="4,3"
             />
-            <Polygon points="0,-56 -3,-49 3,-49" fill={colors.cs} />
+            <Polygon points="0,-56 -3,-49 3,-49" fill={VECTOR_COLORS.axes} />
             <SvgText
               x={6}
               y={-48}
-              fill={colors.cs}
+              fill={VECTOR_COLORS.axes}
               fontSize={10}
               fontWeight="700"
             >
@@ -135,8 +137,8 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
             width={40}
             height={28}
             rx={4}
-            fill={colors.elevated}
-            stroke={colors.physics}
+            fill={colors.surface}
+            stroke={colors.textPrimary}
             strokeWidth={1.8}
           />
           <SvgText
@@ -158,17 +160,17 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
               y1={cy}
               x2={cx}
               y2={cy + 58}
-              stroke="#FB7185"
+              stroke={VECTOR_COLORS.gravity}
               strokeWidth={2.4}
             />
             <Polygon
               points={`${cx},${cy + 62} ${cx - 4.5},${cy + 53} ${cx + 4.5},${cy + 53}`}
-              fill="#FB7185"
+              fill={VECTOR_COLORS.gravity}
             />
             <SvgText
               x={cx + 7}
               y={cy + 56}
-              fill="#FB7185"
+              fill={VECTOR_COLORS.gravity}
               fontSize={12}
               fontWeight="700"
             >
@@ -185,14 +187,14 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
               y1={0}
               x2={0}
               y2={-48}
-              stroke={colors.physics}
+              stroke={VECTOR_COLORS.normal}
               strokeWidth={2.4}
             />
-            <Polygon points="0,-52 -4.5,-43 4.5,-43" fill={colors.physics} />
+            <Polygon points="0,-52 -4.5,-43 4.5,-43" fill={VECTOR_COLORS.normal} />
             <SvgText
               x={8}
               y={-40}
-              fill={colors.physics}
+              fill={VECTOR_COLORS.normal}
               fontSize={12}
               fontWeight="700"
             >
@@ -209,14 +211,14 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
               y1={0}
               x2={46}
               y2={0}
-              stroke={colors.warning}
+              stroke={VECTOR_COLORS.friction}
               strokeWidth={2.4}
             />
-            <Polygon points="50,0 41,-4.5 41,4.5" fill={colors.warning} />
+            <Polygon points="50,0 41,-4.5 41,4.5" fill={VECTOR_COLORS.friction} />
             <SvgText
               x={38}
               y={-8}
-              fill={colors.warning}
+              fill={VECTOR_COLORS.friction}
               fontSize={11}
               fontWeight="700"
             >
@@ -234,10 +236,10 @@ export function InclinedPlaneWidget({ data }: InclinedPlaneWidgetProps) {
 const styles = StyleSheet.create({
   card: {
     marginTop: spacing.sm,
-    backgroundColor: colors.background,
-    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceSubtle,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.md,
     gap: spacing.xs,
   },
@@ -251,7 +253,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.textSecondary,
+    color: colors.textPrimary,
   },
   badgesRow: {
     flexDirection: 'row',

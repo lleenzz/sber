@@ -1,23 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Image,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { StepProgressBar } from '../../src/components/StepProgressBar';
-import { useChats } from '../../src/context/ChatsContext';
+import { EurekaLogo } from '../../src/components/EurekaLogo';
+import {
+  addDays,
+  toLocalDateKey,
+  useChats,
+} from '../../src/context/ChatsContext';
 import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
-import type { ChatSession, MessageAttachment, SubjectId } from '../../src/types/chat';
+import type { MessageAttachment, SubjectId } from '../../src/types/chat';
 import {
   pickDocumentFile,
   pickImageFromGallery,
@@ -26,22 +30,37 @@ import {
 
 const SUBJECTS: SubjectId[] = ['physics', 'math', 'cs'];
 
-function formatTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
+const WEEKDAYS_UPPER = [
+  'ВОСКРЕСЕНЬЕ',
+  'ПОНЕДЕЛЬНИК',
+  'ВТОРНИК',
+  'СРЕДА',
+  'ЧЕТВЕРГ',
+  'ПЯТНИЦА',
+  'СУББОТА',
+];
+
+const MONTHS_GEN_UPPER = [
+  'ЯНВАРЯ',
+  'ФЕВРАЛЯ',
+  'МАРТА',
+  'АПРЕЛЯ',
+  'МАЯ',
+  'ИЮНЯ',
+  'ИЮЛЯ',
+  'АВГУСТА',
+  'СЕНТЯБРЯ',
+  'ОКТЯБРЯ',
+  'НОЯБРЯ',
+  'ДЕКАБРЯ',
+];
+
+function getTodayEyebrow(): string {
   const now = new Date();
-  const sameDay =
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear();
-
-  const hours = String(date.getHours()).padStart(2, '0');
-  const mins = String(date.getMinutes()).padStart(2, '0');
-  if (sameDay) return `${hours}:${mins}`;
-
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${day}.${month}`;
+  const weekday = WEEKDAYS_UPPER[now.getDay()];
+  const day = now.getDate();
+  const month = MONTHS_GEN_UPPER[now.getMonth()];
+  return `${weekday}, ${day} ${month}`;
 }
 
 function pluralizeDays(count: number): string {
@@ -52,9 +71,17 @@ function pluralizeDays(count: number): string {
   return 'дней';
 }
 
-export default function ChatsTabScreen() {
+function getCompactHeatColor(count: number): string {
+  if (count <= 0) return '#EBEEE8';
+  if (count <= 2) return '#CBE0CB';
+  if (count <= 4) return '#8FBE95';
+  if (count <= 6) return '#589265';
+  return '#225B43';
+}
+
+export default function HomeTabScreen() {
   const router = useRouter();
-  const { sessions, stats, isLoaded, createChat, deleteChat } = useChats();
+  const { sessions, activityByDate, stats, createChat } = useChats();
 
   const [subject, setSubject] = useState<SubjectId>('physics');
   const [taskText, setTaskText] = useState('');
@@ -65,8 +92,47 @@ export default function ChatsTabScreen() {
 
   const activeSubjectMeta = SUBJECT_META[subject];
   const hasDraftTask = taskText.trim().length > 0 || Boolean(attachment);
+  const activeSession = useMemo(
+    () => sessions.find(s => !s.isCompleted),
+    [sessions],
+  );
+
   const goalRatio = Math.min(1, stats.todaySteps / Math.max(stats.dailyGoal, 1));
-  const goalReached = stats.todaySteps >= stats.dailyGoal;
+
+  // Compact 10-week heatmap for home preview
+  const compactWeeks = useMemo(() => {
+    const weeksCount = 10;
+    const today = new Date();
+    const todayMidnight = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate(),
+    );
+    const todayWeekdayIdx = (todayMidnight.getDay() + 6) % 7;
+    const startMonday = addDays(
+      todayMidnight,
+      -(todayWeekdayIdx + (weeksCount - 1) * 7),
+    );
+    const todayKey = toLocalDateKey(todayMidnight);
+
+    const weeks: Array<Array<{ key: string; count: number; isFuture: boolean; isToday: boolean }>> = [];
+    for (let w = 0; w < weeksCount; w++) {
+      const col = [];
+      for (let d = 0; d < 7; d++) {
+        const cellDate = addDays(startMonday, w * 7 + d);
+        const key = toLocalDateKey(cellDate);
+        const isFuture = cellDate.getTime() > todayMidnight.getTime();
+        col.push({
+          key,
+          count: isFuture ? 0 : activityByDate[key] ?? 0,
+          isFuture,
+          isToday: key === todayKey,
+        });
+      }
+      weeks.push(col);
+    }
+    return weeks;
+  }, [activityByDate]);
 
   const handlePickPhoto = () => {
     if (Platform.OS === 'web') {
@@ -127,195 +193,221 @@ export default function ChatsTabScreen() {
     }
   };
 
-  const handleDeleteChat = (item: ChatSession) => {
-    if (Platform.OS === 'web') {
-      deleteChat(item.id);
-      return;
-    }
-    Alert.alert(
-      'Удалить чат?',
-      `Сессия «${item.title}» будет удалена без возможности восстановления.`,
-      [
-        { text: 'Отмена', style: 'cancel' },
-        {
-          text: 'Удалить',
-          style: 'destructive',
-          onPress: () => deleteChat(item.id),
-        },
-      ],
-    );
-  };
+  const activeMeta = activeSession ? SUBJECT_META[activeSession.subject] : null;
+  const activeRatio = activeSession
+    ? Math.min(1, activeSession.currentStep / Math.max(activeSession.totalSteps, 1))
+    : 0;
 
-  const renderHeader = () => (
-    <View style={styles.quickStartSection}>
-      {/* Brand Header */}
-      <View style={styles.brandRow}>
-        <View style={styles.brandBadge}>
-          <Ionicons name="sparkles" size={18} color={colors.primary} />
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Top Brand Row */}
+        <View style={styles.topBar}>
+          <EurekaLogo />
+          <View style={styles.topBadge}>
+            <Text style={styles.topBadgeText}>Сократовский метод</Text>
+          </View>
         </View>
-        <View style={styles.brandTextCol}>
-          <Text style={styles.brandTitle}>Socratik</Text>
-          <Text style={styles.brandSubtitle}>
-            ИИ-наставник без готовых ответов
+
+        {/* Editorial Headline */}
+        <View style={styles.editorialHeader}>
+          <Text style={styles.eyebrow}>{getTodayEyebrow()}</Text>
+          <Text style={styles.heroHeadline}>
+            Время понять<Text style={styles.headlineDot}>.</Text>
+          </Text>
+          <Text style={styles.heroSubline}>
+            Маленькие шаги. Большие открытия.
           </Text>
         </View>
-      </View>
 
-      {/* Compact Daily Progress Card */}
-      <Pressable
-        onPress={() => router.push('/(tabs)/progress')}
-        style={({ pressed }) => [styles.dailyCard, pressed && styles.pressed]}
-      >
-        <View style={styles.dailyTopRow}>
-          <View style={styles.dailyTitleRow}>
-            <Ionicons
-              name="flash"
-              size={15}
-              color={goalReached ? colors.success : colors.primary}
-            />
-            <Text style={styles.dailyTitle}>
-              Сегодня: {stats.todaySteps} из {stats.dailyGoal} шагов
-            </Text>
-          </View>
-          <View style={styles.streakBadge}>
-            <Ionicons name="flame" size={13} color={colors.warning} />
-            <Text style={styles.streakText}>
-              {stats.streakDays} {pluralizeDays(stats.streakDays)}
-            </Text>
-          </View>
-        </View>
+        {/* Hero Card (#245C44) */}
+        <View style={styles.heroCard}>
+          {activeSession && activeMeta ? (
+            <>
+              <View style={styles.heroCardTop}>
+                <Text style={styles.heroCardEyebrow}>АКТИВНЫЙ РАЗБОР</Text>
+                <View style={styles.heroSubjectPill}>
+                  <Text style={styles.heroSubjectText}>{activeMeta.label}</Text>
+                </View>
+              </View>
 
-        <View style={styles.dailyTrack}>
-          <View
-            style={[
-              styles.dailyFill,
-              {
-                width: `${Math.round(goalRatio * 100)}%`,
-                backgroundColor: goalReached ? colors.success : colors.primary,
-              },
-            ]}
-          />
-        </View>
-      </Pressable>
+              <Text style={styles.heroCardTitle} numberOfLines={2}>
+                {activeSession.title}
+              </Text>
 
-      {/* Quick Start Card */}
-      <View style={styles.quickCard}>
-        <Text style={styles.sectionTitle}>Быстрый старт</Text>
+              <View style={styles.heroProgressBlock}>
+                <View style={styles.heroProgressRow}>
+                  <Text style={styles.heroProgressLabel}>
+                    {activeSession.currentStep === 0
+                      ? 'Ожидает условие задачи'
+                      : `Шаг ${activeSession.currentStep} из ${activeSession.totalSteps}`}
+                  </Text>
+                  <Text style={styles.heroProgressPct}>
+                    {Math.round(activeRatio * 100)}%
+                  </Text>
+                </View>
+                <View style={styles.heroTrack}>
+                  <View
+                    style={[
+                      styles.heroFill,
+                      { width: `${Math.max(activeRatio * 100, activeSession.currentStep === 0 ? 8 : 12)}%` },
+                    ]}
+                  />
+                </View>
+              </View>
 
-        {/* Subject Selector */}
-        <View style={styles.subjectsRow}>
-          {SUBJECTS.map(id => {
-            const meta = SUBJECT_META[id];
-            const selected = subject === id;
-            return (
               <Pressable
-                key={id}
-                onPress={() => setSubject(id)}
-                style={[
-                  styles.subjectChip,
-                  selected && {
-                    backgroundColor: meta.muted,
-                    borderColor: meta.accent,
-                  },
+                onPress={() => router.push(`/chat/${activeSession.id}`)}
+                style={({ pressed }) => [
+                  styles.heroBtn,
+                  pressed && styles.pressed,
                 ]}
               >
-                <Text
+                <Text style={styles.heroBtnText}>Продолжить занятие</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={colors.heroButtonText}
+                />
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Text style={styles.heroCardEyebrow}>НАЧНИ С ВОПРОСА</Text>
+              <Text style={styles.heroCardTitle}>
+                Разбери первую задачу шаг за шагом
+              </Text>
+              <Text style={styles.heroCardDesc}>
+                Без готовых ответов и сухих формул — только точные наводящие
+                вопросы, которые ведут к пониманию.
+              </Text>
+              <Pressable
+                onPress={handleStartEmpty}
+                disabled={isCreating}
+                style={({ pressed }) => [
+                  styles.heroBtn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.heroBtnText}>Начать первый разбор</Text>
+                <Ionicons
+                  name="chevron-forward"
+                  size={16}
+                  color={colors.heroButtonText}
+                />
+              </Pressable>
+            </>
+          )}
+        </View>
+
+        {/* Quick Task Breakdown Card */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Разобрать свою задачу</Text>
+
+          <View style={styles.subjectsRow}>
+            {SUBJECTS.map(id => {
+              const meta = SUBJECT_META[id];
+              const selected = subject === id;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => setSubject(id)}
                   style={[
-                    styles.subjectChipText,
-                    selected && { color: meta.accent },
+                    styles.subjectChip,
+                    selected && styles.subjectChipActive,
                   ]}
                 >
-                  {meta.label}
-                </Text>
+                  <Text
+                    style={[
+                      styles.subjectChipText,
+                      selected && styles.subjectChipTextActive,
+                    ]}
+                  >
+                    {meta.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <TextInput
+            value={taskText}
+            onChangeText={setTaskText}
+            placeholder={`Введи условие задачи по предмету «${activeSubjectMeta.label}»...`}
+            placeholderTextColor={colors.textMuted}
+            multiline
+            textAlignVertical="top"
+            style={styles.taskInput}
+          />
+
+          {attachment ? (
+            <View style={styles.attachmentPreview}>
+              {attachment.type === 'image' ? (
+                <Image
+                  source={{ uri: attachment.uri }}
+                  style={styles.previewThumb}
+                />
+              ) : (
+                <Ionicons
+                  name="document-text-outline"
+                  size={18}
+                  color={colors.primary}
+                />
+              )}
+              <Text style={styles.previewName} numberOfLines={1}>
+                {attachment.name ?? 'Вложение'}
+              </Text>
+              <Pressable onPress={() => setAttachment(undefined)} hitSlop={8}>
+                <Ionicons name="close" size={18} color={colors.textSecondary} />
               </Pressable>
-            );
-          })}
-        </View>
+            </View>
+          ) : null}
 
-        {/* Task Input */}
-        <TextInput
-          value={taskText}
-          onChangeText={setTaskText}
-          placeholder={`Введи свою задачу по предмету «${activeSubjectMeta.label}»...`}
-          placeholderTextColor={colors.textMuted}
-          multiline
-          textAlignVertical="top"
-          style={styles.taskInput}
-        />
+          <View style={styles.attachRow}>
+            <Pressable
+              onPress={handlePickPhoto}
+              style={({ pressed }) => [
+                styles.attachBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="camera-outline" size={16} color={colors.blueText} />
+              <Text style={styles.attachBtnText}>Фото</Text>
+            </Pressable>
 
-        {/* Attachment preview */}
-        {attachment ? (
-          <View style={styles.attachmentPreview}>
-            {attachment.type === 'image' ? (
-              <Image
-                source={{ uri: attachment.uri }}
-                style={styles.previewThumb}
-              />
-            ) : (
+            <Pressable
+              onPress={handlePickFile}
+              style={({ pressed }) => [
+                styles.attachBtn,
+                pressed && styles.pressed,
+              ]}
+            >
               <Ionicons
-                name="document-text-outline"
-                size={18}
-                color={colors.primary}
+                name="document-attach-outline"
+                size={16}
+                color={colors.lavenderText}
               />
-            )}
-            <Text style={styles.previewName} numberOfLines={1}>
-              {attachment.name ?? 'Вложение'}
-            </Text>
-            <Pressable onPress={() => setAttachment(undefined)} hitSlop={8}>
-              <Ionicons name="close" size={18} color={colors.textSecondary} />
+              <Text style={styles.attachBtnText}>Файл (.pdf / .txt)</Text>
             </Pressable>
           </View>
-        ) : null}
 
-        {/* Attachment Buttons */}
-        <View style={styles.attachRow}>
-          <Pressable
-            onPress={handlePickPhoto}
-            style={({ pressed }) => [
-              styles.attachBtn,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Ionicons name="camera-outline" size={16} color={colors.physics} />
-            <Text style={styles.attachBtnText}>Фото</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={handlePickFile}
-            style={({ pressed }) => [
-              styles.attachBtn,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Ionicons
-              name="document-attach-outline"
-              size={16}
-              color={colors.math}
-            />
-            <Text style={styles.attachBtnText}>Файл (.pdf / .txt)</Text>
-          </Pressable>
-        </View>
-
-        {/* Action Buttons */}
-        <View style={styles.actionsRow}>
-          <Pressable
-            onPress={handleStartWithTask}
-            disabled={!hasDraftTask || isCreating}
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              !hasDraftTask && styles.primaryBtnDisabled,
-              pressed && hasDraftTask && styles.pressed,
-            ]}
-          >
-            {isCreating ? (
-              <ActivityIndicator size="small" color={colors.onPrimary} />
-            ) : (
-              <>
-                <Ionicons
-                  name="play"
-                  size={15}
-                  color={hasDraftTask ? colors.onPrimary : colors.textMuted}
-                />
+          <View style={styles.actionsRow}>
+            <Pressable
+              onPress={handleStartWithTask}
+              disabled={!hasDraftTask || isCreating}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                !hasDraftTask && styles.primaryBtnDisabled,
+                pressed && hasDraftTask && styles.pressed,
+              ]}
+            >
+              {isCreating ? (
+                <ActivityIndicator size="small" color={colors.onPrimary} />
+              ) : (
                 <Text
                   style={[
                     styles.primaryBtnText,
@@ -324,144 +416,97 @@ export default function ChatsTabScreen() {
                 >
                   Начать разбор
                 </Text>
-              </>
-            )}
-          </Pressable>
+              )}
+            </Pressable>
 
-          <Pressable
-            onPress={handleStartEmpty}
-            disabled={isCreating}
-            style={({ pressed }) => [
-              styles.secondaryBtn,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.secondaryBtnText}>Пустой чат</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <View style={styles.listHeaderRow}>
-        <Text style={styles.sectionTitle}>Мои чаты</Text>
-        <Text style={styles.chatCount}>{sessions.length}</Text>
-      </View>
-    </View>
-  );
-
-  const renderChatCard = ({ item }: { item: ChatSession }) => {
-    const meta = SUBJECT_META[item.subject];
-    const progressLabel = item.isCompleted
-      ? 'Решено'
-      : item.currentStep === 0
-        ? 'Ожидает условие'
-        : `${item.currentStep}/${item.totalSteps} шага`;
-
-    return (
-      <Pressable
-        onPress={() => router.push(`/chat/${item.id}`)}
-        style={({ pressed }) => [styles.chatCard, pressed && styles.pressed]}
-      >
-        <View style={styles.chatCardTop}>
-          <View style={[styles.subjectBadge, { backgroundColor: meta.muted }]}>
-            <Text style={[styles.subjectBadgeText, { color: meta.accent }]}>
-              {meta.label}
-            </Text>
-          </View>
-
-          <View style={styles.chatCardRight}>
-            <Text style={styles.timestamp}>{formatTimestamp(item.updatedAt)}</Text>
             <Pressable
-              onPress={() => handleDeleteChat(item)}
-              hitSlop={10}
-              style={styles.deleteBtn}
-              accessibilityLabel="Удалить чат"
+              onPress={handleStartEmpty}
+              disabled={isCreating}
+              style={({ pressed }) => [
+                styles.softBtn,
+                pressed && styles.pressed,
+              ]}
             >
-              <Ionicons
-                name="trash-outline"
-                size={16}
-                color={colors.textMuted}
-              />
+              <Text style={styles.softBtnText}>Пустой чат</Text>
             </Pressable>
           </View>
         </View>
 
-        <Text style={styles.chatTitle} numberOfLines={2}>
-          {item.title}
-        </Text>
+        {/* Today's Focus Section */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionHeading}>Твой фокус сегодня</Text>
 
-        {/* Segmented Step Progress */}
-        <StepProgressBar
-          currentStep={item.currentStep}
-          totalSteps={item.totalSteps}
-          difficulty={item.difficulty}
-          accentColor={meta.accent}
-          isCompleted={item.isCompleted}
-          compact
-        />
+          <View style={styles.focusRow}>
+            <View style={styles.focusCard}>
+              <View style={[styles.focusIconBox, { backgroundColor: colors.mintBg }]}>
+                <Ionicons name="footsteps-outline" size={18} color={colors.mintText} />
+              </View>
+              <Text style={styles.focusValue}>
+                {stats.todaySteps}
+                <Text style={styles.focusGoal}> / {stats.dailyGoal}</Text>
+              </Text>
+              <Text style={styles.focusLabel}>Шагов сегодня</Text>
+              <View style={styles.focusTrack}>
+                <View
+                  style={[
+                    styles.focusFill,
+                    { width: `${Math.round(goalRatio * 100)}%` },
+                  ]}
+                />
+              </View>
+            </View>
 
-        <View style={styles.chatCardBottom}>
-          <View
-            style={[
-              styles.progressPill,
-              item.isCompleted && styles.progressPillDone,
-            ]}
-          >
-            <Ionicons
-              name={item.isCompleted ? 'checkmark-circle' : 'layers-outline'}
-              size={13}
-              color={item.isCompleted ? colors.success : meta.accent}
-            />
-            <Text
-              style={[
-                styles.progressText,
-                { color: item.isCompleted ? colors.success : colors.textSecondary },
+            <View style={styles.focusCard}>
+              <View style={[styles.focusIconBox, { backgroundColor: colors.lavenderBg }]}>
+                <Ionicons name="flame-outline" size={18} color={colors.lavenderText} />
+              </View>
+              <Text style={styles.focusValue}>{stats.streakDays}</Text>
+              <Text style={styles.focusLabel}>
+                {pluralizeDays(stats.streakDays)} подряд
+              </Text>
+              <Text style={styles.focusHint}>Ритм без перегрузки</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* Study Activity Compact Heatmap */}
+        <View style={styles.card}>
+          <View style={styles.activityHeader}>
+            <Text style={styles.cardTitle}>Учебная активность</Text>
+            <Pressable
+              onPress={() => router.push('/(tabs)/progress')}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.detailsLink,
+                pressed && styles.pressed,
               ]}
             >
-              {progressLabel}
-            </Text>
+              <Text style={styles.detailsLinkText}>Подробнее →</Text>
+            </Pressable>
           </View>
 
-          <Ionicons
-            name="chevron-forward"
-            size={16}
-            color={colors.textMuted}
-          />
+          <View style={styles.compactGrid}>
+            {compactWeeks.map((week, wIdx) => (
+              <View key={wIdx} style={styles.compactCol}>
+                {week.map(cell => (
+                  <View
+                    key={cell.key}
+                    style={[
+                      styles.compactCell,
+                      {
+                        backgroundColor: cell.isFuture
+                          ? 'transparent'
+                          : getCompactHeatColor(cell.count),
+                      },
+                      cell.isToday && styles.compactCellToday,
+                    ]}
+                  />
+                ))}
+              </View>
+            ))}
+          </View>
         </View>
-      </Pressable>
-    );
-  };
-
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <FlatList
-        data={sessions}
-        keyExtractor={item => item.id}
-        renderItem={renderChatCard}
-        ListHeaderComponent={renderHeader}
-        ListEmptyComponent={
-          isLoaded ? (
-            <View style={styles.emptyCard}>
-              <Ionicons
-                name="chatbubbles-outline"
-                size={28}
-                color={colors.textMuted}
-              />
-              <Text style={styles.emptyTitle}>Пока нет активных чатов</Text>
-              <Text style={styles.emptySubtitle}>
-                Введи условие своей задачи выше или открой пустой чат — наставник
-                поможет разобраться по шагам.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.loadingBox}>
-              <ActivityIndicator color={colors.primary} />
-            </View>
-          )
-        }
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      />
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -471,104 +516,153 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  listContent: {
+  content: {
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.xxl,
-    gap: spacing.md,
-  },
-  quickStartSection: {
     paddingTop: spacing.md,
-    gap: spacing.md,
+    paddingBottom: spacing.xxl,
+    gap: spacing.lg,
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  brandBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: radii.md,
-    backgroundColor: colors.primaryMuted,
-    borderWidth: 1,
-    borderColor: 'rgba(138, 180, 248, 0.32)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  brandTextCol: {
-    flex: 1,
-  },
-  brandTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    letterSpacing: -0.3,
-  },
-  brandSubtitle: {
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  dailyCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    gap: spacing.sm,
-  },
-  dailyTopRow: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  dailyTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  topBadge: {
+    backgroundColor: colors.softButton,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+  },
+  topBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  editorialHeader: {
     gap: spacing.xs,
   },
-  dailyTitle: {
-    fontSize: 13,
+  eyebrow: {
+    fontSize: 11,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: colors.textEyebrow,
+    letterSpacing: 0.9,
   },
-  streakBadge: {
+  heroHeadline: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: colors.textPrimary,
+    letterSpacing: -1,
+    lineHeight: 36,
+  },
+  headlineDot: {
+    color: colors.progressFill,
+  },
+  heroSubline: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
+  heroCard: {
+    backgroundColor: colors.heroBg,
+    borderRadius: radii.hero,
+    padding: spacing.xl,
+    gap: spacing.md,
+  },
+  heroCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.warningMuted,
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  heroCardEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.heroTextMuted,
+    letterSpacing: 0.9,
+  },
+  heroSubjectPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: radii.pill,
   },
-  streakText: {
+  heroSubjectText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.heroText,
+  },
+  heroCardTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.heroText,
+    lineHeight: 26,
+    letterSpacing: -0.3,
+  },
+  heroCardDesc: {
+    fontSize: 14,
+    color: colors.heroTextMuted,
+    lineHeight: 20,
+  },
+  heroProgressBlock: {
+    gap: spacing.xs,
+  },
+  heroProgressRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heroProgressLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.heroTextMuted,
+  },
+  heroProgressPct: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.warning,
+    color: colors.heroText,
   },
-  dailyTrack: {
-    height: 6,
+  heroTrack: {
+    height: 7,
     borderRadius: radii.pill,
-    backgroundColor: colors.elevated,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     overflow: 'hidden',
   },
-  dailyFill: {
+  heroFill: {
     height: '100%',
     borderRadius: radii.pill,
+    backgroundColor: colors.heroButtonBg,
   },
-  quickCard: {
+  heroBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    backgroundColor: colors.heroButtonBg,
+    borderRadius: radii.md,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    alignSelf: 'flex-start',
+    marginTop: spacing.xs,
+  },
+  heroBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.heroButtonText,
+  },
+  card: {
     backgroundColor: colors.surface,
-    borderRadius: radii.xl,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.lg,
     gap: spacing.md,
   },
-  sectionTitle: {
+  cardTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
+    letterSpacing: -0.2,
   },
   subjectsRow: {
     flexDirection: 'row',
@@ -577,25 +671,32 @@ const styles = StyleSheet.create({
   subjectChip: {
     flex: 1,
     paddingVertical: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colors.elevated,
+    borderRadius: radii.chip,
+    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     alignItems: 'center',
+  },
+  subjectChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
   subjectChipText: {
     fontSize: 13,
     fontWeight: '700',
     color: colors.textSecondary,
   },
+  subjectChipTextActive: {
+    color: colors.onPrimary,
+  },
   taskInput: {
     minHeight: 84,
     maxHeight: 160,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: spacing.lg,
+    borderColor: colors.inputBorder,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
     color: colors.textPrimary,
     fontSize: 15,
@@ -605,10 +706,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surfaceSubtle,
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     padding: spacing.sm,
   },
   previewThumb: {
@@ -631,10 +732,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.elevated,
-    borderRadius: radii.pill,
+    backgroundColor: colors.background,
+    borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     paddingVertical: spacing.sm,
   },
   attachBtnText: {
@@ -645,22 +746,17 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: 'row',
     gap: spacing.sm,
-    marginTop: spacing.xs,
   },
   primaryBtn: {
-    flex: 1.5,
-    flexDirection: 'row',
+    flex: 1.4,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.xs,
     backgroundColor: colors.primary,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
     paddingVertical: spacing.md,
   },
   primaryBtnDisabled: {
     backgroundColor: colors.elevated,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
   },
   primaryBtnText: {
     fontSize: 14,
@@ -670,125 +766,111 @@ const styles = StyleSheet.create({
   primaryBtnTextDisabled: {
     color: colors.textMuted,
   },
-  secondaryBtn: {
+  softBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.elevated,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    backgroundColor: colors.softButton,
+    borderRadius: radii.md,
     paddingVertical: spacing.md,
   },
-  secondaryBtnText: {
+  softBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: colors.primary,
   },
   pressed: {
     opacity: 0.78,
   },
-  listHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.xs,
-  },
-  chatCount: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-  },
-  chatCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    padding: spacing.lg,
+  sectionBlock: {
     gap: spacing.md,
   },
-  chatCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  subjectBadge: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-  },
-  subjectBadgeText: {
-    fontSize: 11,
+  sectionHeading: {
+    fontSize: 17,
     fontWeight: '700',
-  },
-  chatCardRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  timestamp: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  deleteBtn: {
-    padding: 2,
-  },
-  chatTitle: {
-    fontSize: 15,
-    fontWeight: '600',
     color: colors.textPrimary,
-    lineHeight: 21,
+    letterSpacing: -0.3,
   },
-  chatCardBottom: {
+  focusRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: spacing.md,
   },
-  progressPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.elevated,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-  },
-  progressPillDone: {
-    backgroundColor: colors.successMuted,
-  },
-  progressText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  emptyCard: {
+  focusCard: {
+    flex: 1,
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    borderRadius: radii.card,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    padding: spacing.xxl,
-    alignItems: 'center',
+    borderColor: colors.border,
+    padding: spacing.lg,
     gap: spacing.sm,
   },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  emptySubtitle: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  loadingBox: {
-    paddingVertical: spacing.xxl,
+  focusIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: colors.textPrimary,
+    letterSpacing: -0.5,
+  },
+  focusGoal: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  focusLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  focusTrack: {
+    height: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.progressTrack,
+    overflow: 'hidden',
+    marginTop: 2,
+  },
+  focusFill: {
+    height: '100%',
+    borderRadius: radii.pill,
+    backgroundColor: colors.progressFill,
+  },
+  focusHint: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  activityHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  detailsLink: {
+    paddingVertical: 2,
+  },
+  detailsLinkText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  compactGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 5,
+  },
+  compactCol: {
+    flex: 1,
+    gap: 5,
+  },
+  compactCell: {
+    height: 14,
+    borderRadius: 4,
+  },
+  compactCellToday: {
+    borderWidth: 1.5,
+    borderColor: colors.primary,
   },
 });

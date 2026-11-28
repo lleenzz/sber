@@ -1,0 +1,535 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StepProgressBar } from '../../src/components/StepProgressBar';
+import { useChats } from '../../src/context/ChatsContext';
+import { SUBJECT_META, colors, radii, spacing } from '../../src/theme/tokens';
+import type { ChatSession } from '../../src/types/chat';
+
+function formatTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  const hours = String(date.getHours()).padStart(2, '0');
+  const mins = String(date.getMinutes()).padStart(2, '0');
+  if (sameDay) return `${hours}:${mins}`;
+
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}.${month}`;
+}
+
+export default function LearnTabScreen() {
+  const router = useRouter();
+  const { sessions, mistakeLog, isLoaded, createChat, deleteChat } = useChats();
+  const [isCreating, setIsCreating] = useState(false);
+
+  const unresolvedMistakesCount = useMemo(
+    () => mistakeLog.filter(entry => !entry.resolved).length,
+    [mistakeLog],
+  );
+
+  const handleOpenCleanChat = async () => {
+    if (isCreating) return;
+    setIsCreating(true);
+    try {
+      const session = await createChat({ subject: 'physics' });
+      router.push(`/chat/${session.id}`);
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleDeleteChat = (item: ChatSession) => {
+    if (Platform.OS === 'web') {
+      deleteChat(item.id);
+      return;
+    }
+    Alert.alert(
+      'Удалить чат?',
+      `Сессия «${item.title}» будет удалена без возможности восстановления.`,
+      [
+        { text: 'Отмена', style: 'cancel' },
+        {
+          text: 'Удалить',
+          style: 'destructive',
+          onPress: () => deleteChat(item.id),
+        },
+      ],
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.headerBlock}>
+          <Text style={styles.screenTitle}>Обучение</Text>
+          <Text style={styles.screenSubtitle}>
+            Твоё пространство для открытий.
+          </Text>
+        </View>
+
+        {/* 2x2 Action Tiles Grid */}
+        <View style={styles.tilesGrid}>
+          <View style={styles.tilesRow}>
+            <Pressable
+              onPress={handleOpenCleanChat}
+              disabled={isCreating}
+              style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            >
+              <View style={[styles.tileIcon, { backgroundColor: colors.mintBg }]}>
+                <Ionicons
+                  name="chatbubble-ellipses-outline"
+                  size={20}
+                  color={colors.mintText}
+                />
+              </View>
+              <Text style={styles.tileTitle}>Репетитор</Text>
+              <Text style={styles.tileSub}>Открыть чистый чат</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/(tabs)/map')}
+              style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            >
+              <View style={[styles.tileIcon, { backgroundColor: colors.blueBg }]}>
+                <Ionicons
+                  name="git-network-outline"
+                  size={20}
+                  color={colors.blueText}
+                />
+              </View>
+              <Text style={styles.tileTitle}>Карта знаний</Text>
+              <Text style={styles.tileSub}>Связи и темы</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.tilesRow}>
+            <Pressable
+              onPress={() => router.push('/mistakes')}
+              style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            >
+              <View style={[styles.tileIcon, { backgroundColor: colors.sandBg }]}>
+                <Ionicons
+                  name="journal-outline"
+                  size={20}
+                  color={colors.sandText}
+                />
+              </View>
+              <Text style={styles.tileTitle}>Дневник ошибок</Text>
+              <Text style={styles.tileSub}>Трудные переходы</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/(tabs)/progress')}
+              style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+            >
+              <View style={[styles.tileIcon, { backgroundColor: colors.lavenderBg }]}>
+                <Ionicons
+                  name="stats-chart-outline"
+                  size={20}
+                  color={colors.lavenderText}
+                />
+              </View>
+              <Text style={styles.tileTitle}>Прогресс</Text>
+              <Text style={styles.tileSub}>Ритм и аналитика</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Continue Sessions */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Продолжить</Text>
+            <Text style={styles.countBadge}>{sessions.length}</Text>
+          </View>
+
+          {!isLoaded ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : sessions.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Ionicons
+                name="book-outline"
+                size={26}
+                color={colors.textMuted}
+              />
+              <Text style={styles.emptyTitle}>Пока нет активных разборов</Text>
+              <Text style={styles.emptySubtitle}>
+                Нажми на плитку «Репетитор» выше или введи условие на главной,
+                чтобы начать диалог.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.chatsList}>
+              {sessions.map(item => {
+                const meta = SUBJECT_META[item.subject];
+                const progressLabel = item.isCompleted
+                  ? 'Решено'
+                  : item.currentStep === 0
+                    ? 'Ожидает условие'
+                    : `${item.currentStep}/${item.totalSteps} шага`;
+
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => router.push(`/chat/${item.id}`)}
+                    style={({ pressed }) => [
+                      styles.chatCard,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <View style={styles.chatCardTop}>
+                      <View
+                        style={[
+                          styles.subjectBadge,
+                          { backgroundColor: meta.muted },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.subjectBadgeText,
+                            { color: meta.accent },
+                          ]}
+                        >
+                          {meta.label}
+                        </Text>
+                      </View>
+
+                      <View style={styles.chatCardRight}>
+                        <Text style={styles.timestamp}>
+                          {formatTimestamp(item.updatedAt)}
+                        </Text>
+                        <Pressable
+                          onPress={() => handleDeleteChat(item)}
+                          hitSlop={10}
+                          style={styles.deleteBtn}
+                          accessibilityLabel="Удалить чат"
+                        >
+                          <Ionicons
+                            name="trash-outline"
+                            size={16}
+                            color={colors.textMuted}
+                          />
+                        </Pressable>
+                      </View>
+                    </View>
+
+                    <Text style={styles.chatTitle} numberOfLines={2}>
+                      {item.title}
+                    </Text>
+
+                    <StepProgressBar
+                      currentStep={item.currentStep}
+                      totalSteps={item.totalSteps}
+                      difficulty={item.difficulty}
+                      accentColor={colors.progressFill}
+                      isCompleted={item.isCompleted}
+                      compact
+                    />
+
+                    <View style={styles.chatCardBottom}>
+                      <Text
+                        style={[
+                          styles.progressLabel,
+                          item.isCompleted && { color: colors.mintText },
+                        ]}
+                      >
+                        {progressLabel}
+                      </Text>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={16}
+                        color={colors.textMuted}
+                      />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+
+        {/* Consolidation / Mistakes Card */}
+        <View style={styles.sectionBlock}>
+          <Text style={styles.sectionTitle}>Закрепление</Text>
+
+          <Pressable
+            onPress={() => router.push('/mistakes')}
+            style={({ pressed }) => [
+              styles.mistakesCard,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={[styles.tileIcon, { backgroundColor: colors.sandBg }]}>
+              <Ionicons
+                name="journal-outline"
+                size={20}
+                color={colors.sandText}
+              />
+            </View>
+
+            <View style={styles.mistakesInfo}>
+              <Text style={styles.mistakesTitle}>Дневник ошибок</Text>
+              <Text style={styles.mistakesSub}>
+                {unresolvedMistakesCount > 0
+                  ? `Неразобранных записей: ${unresolvedMistakesCount}`
+                  : mistakeLog.length > 0
+                    ? `Все записи разобраны (${mistakeLog.length})`
+                    : 'Сложные места сохраняются здесь автоматически'}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.mistakesBadge,
+                unresolvedMistakesCount === 0 && styles.mistakesBadgeDone,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.mistakesBadgeText,
+                  unresolvedMistakesCount === 0 && { color: colors.mintText },
+                ]}
+              >
+                {unresolvedMistakesCount}
+              </Text>
+            </View>
+
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={colors.textMuted}
+            />
+          </Pressable>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  content: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxl,
+    gap: spacing.lg,
+  },
+  headerBlock: {
+    gap: spacing.xs,
+  },
+  screenTitle: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: colors.textPrimary,
+    letterSpacing: -0.7,
+  },
+  screenSubtitle: {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  },
+  tilesGrid: {
+    gap: spacing.md,
+  },
+  tilesRow: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  tile: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.xs,
+  },
+  tileIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xs,
+  },
+  tileTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  tileSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  sectionBlock: {
+    gap: spacing.md,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    letterSpacing: -0.3,
+  },
+  countBadge: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+  },
+  chatsList: {
+    gap: spacing.md,
+  },
+  chatCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  chatCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  subjectBadge: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+  },
+  subjectBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  chatCardRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  timestamp: {
+    fontSize: 12,
+    color: colors.textMuted,
+  },
+  deleteBtn: {
+    padding: 2,
+  },
+  chatTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    lineHeight: 21,
+  },
+  chatCardBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  progressLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.xxl,
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  emptySubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  loadingBox: {
+    paddingVertical: spacing.xl,
+    alignItems: 'center',
+  },
+  mistakesCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  mistakesInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  mistakesTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  mistakesSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  mistakesBadge: {
+    minWidth: 28,
+    height: 28,
+    borderRadius: radii.pill,
+    backgroundColor: colors.sandBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  mistakesBadgeDone: {
+    backgroundColor: colors.mintBg,
+  },
+  mistakesBadgeText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.sandText,
+  },
+  pressed: {
+    opacity: 0.78,
+  },
+});

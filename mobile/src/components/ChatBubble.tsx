@@ -25,14 +25,18 @@ export function ChatBubble({ message, accentColor }: ChatBubbleProps) {
       >
         {message.antiCheatTriggered ? (
           <View style={styles.antiCheatBanner}>
-            <Ionicons name="shield-checkmark" size={14} color={colors.warning} />
+            <Ionicons
+              name="shield-checkmark"
+              size={14}
+              color={colors.antiCheatText}
+            />
             <Text style={styles.antiCheatText}>Прямой ответ заблокирован</Text>
           </View>
         ) : null}
 
         {message.isStuckRequest ? (
           <View style={styles.stuckTag}>
-            <Ionicons name="help-buoy-outline" size={13} color={colors.cs} />
+            <Ionicons name="help-buoy-outline" size={13} color={colors.primary} />
             <Text style={styles.stuckTagText}>Запрос подсказки</Text>
           </View>
         ) : null}
@@ -80,31 +84,30 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '88%',
-    borderRadius: radii.lg,
+    borderRadius: radii.card,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     gap: spacing.sm,
   },
   userBubble: {
-    backgroundColor: 'rgba(138, 180, 248, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(138, 180, 248, 0.34)',
+    backgroundColor: colors.mintBg,
+    borderWidth: 0,
     borderBottomRightRadius: 6,
   },
   tutorBubble: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     borderBottomLeftRadius: 6,
   },
   antiCheatBubble: {
-    borderColor: 'rgba(253, 214, 99, 0.5)',
+    borderColor: '#E5CE9E',
   },
   antiCheatBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.warningMuted,
+    backgroundColor: colors.sandBg,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     borderRadius: radii.sm,
@@ -113,7 +116,7 @@ const styles = StyleSheet.create({
   antiCheatText: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.warning,
+    color: colors.antiCheatText,
   },
   stuckTag: {
     flexDirection: 'row',
@@ -123,8 +126,8 @@ const styles = StyleSheet.create({
   },
   stuckTagText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: colors.cs,
+    fontWeight: '700',
+    color: colors.primary,
   },
   attachmentImage: {
     width: 220,
@@ -136,7 +139,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.surface,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
     borderRadius: radii.sm,

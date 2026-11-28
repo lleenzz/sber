@@ -63,7 +63,7 @@ export default function ChatScreen() {
         <Ionicons name="alert-circle-outline" size={36} color={colors.textMuted} />
         <Text style={styles.missingTitle}>Чат не найден</Text>
         <Pressable style={styles.backHomeBtn} onPress={() => router.replace('/')}>
-          <Text style={styles.backHomeText}>К списку чатов</Text>
+          <Text style={styles.backHomeText}>На главную</Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -142,7 +142,7 @@ export default function ChatScreen() {
           currentStep={session.currentStep}
           totalSteps={session.totalSteps}
           difficulty={session.difficulty}
-          accentColor={subjectMeta.accent}
+          accentColor={colors.progressFill}
           isCompleted={session.isCompleted}
         />
       </View>
@@ -176,7 +176,7 @@ export default function ChatScreen() {
               <Ionicons
                 name="checkmark-circle"
                 size={18}
-                color={colors.background}
+                color={colors.onPrimary}
               />
               <Text style={styles.summaryBtnText}>
                 Открыть итоги разбора
@@ -216,7 +216,7 @@ const styles = StyleSheet.create({
   header: {
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: colors.borderSubtle,
+    borderBottomColor: colors.border,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.md,
@@ -230,8 +230,10 @@ const styles = StyleSheet.create({
   backBtn: {
     width: 36,
     height: 36,
-    borderRadius: radii.pill,
-    backgroundColor: colors.elevated,
+    borderRadius: radii.md,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -247,7 +249,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
   headerTitle: {
     fontSize: 15,
@@ -258,9 +260,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.elevated,
+    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm,
     paddingVertical: 6,
     borderRadius: radii.pill,
@@ -275,12 +277,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    backgroundColor: colors.primaryMuted,
-    borderWidth: 1,
-    borderColor: 'rgba(138, 180, 248, 0.34)',
+    backgroundColor: colors.mintBg,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
   },
   conditionBtnText: {
     fontSize: 12,
@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
   completedBar: {
     backgroundColor: colors.surface,
     borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
+    borderTopColor: colors.border,
     padding: spacing.lg,
   },
   summaryBtn: {
@@ -305,12 +305,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.success,
-    borderRadius: radii.pill,
+    backgroundColor: colors.primary,
+    borderRadius: radii.md,
     paddingVertical: spacing.md,
   },
   summaryBtnText: {
-    color: colors.background,
+    color: colors.onPrimary,
     fontSize: 15,
     fontWeight: '700',
   },
@@ -331,7 +331,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
-    borderRadius: radii.pill,
+    borderRadius: radii.md,
   },
   backHomeText: {
     color: colors.onPrimary,

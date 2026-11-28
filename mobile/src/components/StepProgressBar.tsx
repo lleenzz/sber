@@ -18,8 +18,8 @@ const DIFFICULTY_CONFIG: Record<
 > = {
   easy: {
     label: 'Упрощаем',
-    color: colors.cs,
-    bg: colors.csMuted,
+    color: colors.mintText,
+    bg: colors.mintBg,
   },
   medium: {
     label: 'Базовый',
@@ -28,8 +28,8 @@ const DIFFICULTY_CONFIG: Record<
   },
   hard: {
     label: 'Углубляемся',
-    color: colors.math,
-    bg: colors.mathMuted,
+    color: colors.lavenderText,
+    bg: colors.lavenderBg,
   },
 };
 
@@ -53,7 +53,6 @@ export function StepProgressBar({
       {Array.from({ length: totalSteps }).map((_, index) => {
         const stepNumber = index + 1;
         const active = isCompleted || stepNumber <= currentStep;
-        const isCurrent = !isCompleted && stepNumber === currentStep;
         return (
           <View
             key={stepNumber}
@@ -63,13 +62,9 @@ export function StepProgressBar({
               {
                 backgroundColor: active
                   ? isCompleted
-                    ? colors.success
+                    ? colors.primary
                     : accentColor
-                  : colors.elevated,
-                borderColor: active
-                  ? 'transparent'
-                  : colors.borderSubtle,
-                opacity: isCurrent ? 1 : active ? 0.9 : 1,
+                  : colors.progressTrack,
               },
             ]}
           />
@@ -85,7 +80,7 @@ export function StepProgressBar({
   return (
     <View style={styles.container}>
       <View style={styles.topRow}>
-        <Text style={[styles.stepLabel, isCompleted && { color: colors.success }]}>
+        <Text style={[styles.stepLabel, isCompleted && { color: colors.primary }]}>
           {stepText}
         </Text>
         <View style={[styles.pill, { backgroundColor: diff.bg }]}>
@@ -128,7 +123,7 @@ const styles = StyleSheet.create({
   },
   pillText: {
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   barsRow: {
     flexDirection: 'row',
@@ -141,10 +136,8 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 6,
     borderRadius: radii.pill,
-    borderWidth: 1,
   },
   segmentCompact: {
     height: 5,
-    borderWidth: 0,
   },
 });

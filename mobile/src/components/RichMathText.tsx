@@ -46,7 +46,7 @@ export function formatMathString(input: string): string {
 export function RichMathText({
   text,
   style,
-  codeColor = colors.physics,
+  codeColor = colors.primary,
 }: RichMathTextProps) {
   const formatted = formatMathString(text);
   const parts = formatted.split(/(`[^`]+`|\$[^$]+\$)/g);
